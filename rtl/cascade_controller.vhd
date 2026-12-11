@@ -6,7 +6,8 @@ use work.servo_pkg.all;
 -- Cascaded position -> velocity -> acceleration controller on ONE shared
 -- pid_core. Each loop keeps its own (integrator, previous measurement) bank.
 -- mode: 11 pos+vel+acc, 10 vel+acc, 01 acc only, 00 off (duty = 0).
--- Inputs (refs, measurements, gains, mode) must be held until ctrl_valid.
+-- Mode is sampled once at start; other inputs are read as each loop runs, so
+-- changing them mid-sequence only skews the sample between loops.
 -- Loops that become active after a mode change have their bank cleared
 -- (integrator = 0, yprev = current measurement). Start while busy is ignored.
 entity cascade_controller is
@@ -36,7 +37,6 @@ architecture rtl of cascade_controller is
   signal sel   : loop_t  := L_POS;
 
   signal prev_mode : std_logic_vector(1 downto 0) := "00";
-  signal mode_r    : std_logic_vector(1 downto 0) := "00";
 
   -- state banks: [0] pos, [1] vel, [2] acc
   type bank_t is array (0 to 2) of word_t;
@@ -100,7 +100,7 @@ begin
       ctrl_valid <= '0';
       if rst = '1' then
         state <= S_IDLE; sel <= L_POS;
-        prev_mode <= "00"; mode_r <= "00";
+        prev_mode <= "00";
         i_bank <= (others => (others => '0'));
         yp_bank <= (others => (others => '0'));
         vel_sp_r <= (others => '0'); acc_sp_r <= (others => '0');
@@ -110,7 +110,6 @@ begin
           when S_IDLE =>
             if start = '1' then
               m := mode;
-              mode_r <= m;
               prev_mode <= m;
               -- loops active in each mode
               act_now  := active(m);
@@ -139,8 +138,8 @@ begin
                   sel <= L_ACC; state <= S_GO;
                 when others =>  -- off
                   vel_sp_r <= (others => '0'); acc_sp_r <= (others => '0');
-                  i_bank <= (others => (others => '0'));
-                  yp_bank <= (others => (others => '0'));
+                  -- no bank clear needed: mode 00 activates no loop, so any
+                  -- later active loop is newly active and clears itself
                   duty <= (others => '0');
                   ctrl_valid <= '1';
               end case;

@@ -130,7 +130,7 @@ begin
     run("01");
     expect("duty clamp", duty, DUTY_MAX);
 
-    -- mode_switch. With kp_vel = kd_vel = 0, ff = acc_ref = 0 and kp_acc = 1.0 the
+    -- mode_switch. With kp_vel = kd_vel = 0, ff = acc_ref = 0, kp_acc = 1.0 and kd_acc = 0 the
     -- acc_sp output equals the velocity-loop integrator; ki_vel*e = 1.0 * 10 = 10 per start.
     clear;
     ki_vel <= to_signed(ONE, 32); vel_ref <= to_signed(10, 32); kp_acc <= to_signed(ONE, 32);
@@ -150,10 +150,20 @@ begin
     expect("mode_switch cleared", acc_sp, 10);
     run("10");
     expect("mode_switch regrows", acc_sp, 20);
-    -- mode 00 clears all banks too
+    -- after mode 00 the vel loop is newly active again: integrator restarts from one step
     run("00");
+    expect("off duty after switch", duty, 0);
     run("10");
     expect("mode_switch after off", acc_sp, 10);
+
+    -- derivative seeding: kd_vel /= 0, constant nonzero vel, switch 01 -> 10.
+    -- yprev is seeded with the current vel, so the first start has D = 0.
+    clear;
+    kd_vel <= to_signed(ONE, 32); kp_acc <= to_signed(ONE, 32);
+    vel <= to_signed(300, 32);
+    run("01");
+    run("10");
+    expect("no derivative kick", acc_sp, 0);
 
     report "tb_cascade_controller done";
     std.env.finish;
