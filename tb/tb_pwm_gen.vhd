@@ -122,6 +122,33 @@ begin
     end loop;
     expect("period edge count", edges, 2);
 
+    -- dir_safe: across a +100 -> -100 duty change, dir may only change while
+    -- pwm is low (in the sample where it changes and in the one before), so
+    -- the H-bridge never reverses while driving.
+    duty <= to_signed(100, 32);
+    count_period(high);
+    count_period(high);
+    duty <= to_signed(-100, 32);
+    edges := 0;
+    last := pwm;
+    first := b2i(dir);
+    for i in 1 to 3 * PERIOD loop
+      wait until rising_edge(clk);
+      wait for 1 ns;
+      if b2i(dir) /= first then
+        edges := edges + 1;
+        if pwm /= '0' or last /= '0' then
+          report "dir_safe: dir changed while pwm was high at clock " &
+                 integer'image(i) severity error;
+          fails := fails + 1;
+        end if;
+      end if;
+      first := b2i(dir);
+      last  := pwm;
+    end loop;
+    expect("dir_safe dir changes", edges, 1);
+    expect("dir_safe final dir", b2i(dir), 0);
+
     if fails = 0 then
       report "tb_pwm_gen: all checks passed" severity note;
     else
