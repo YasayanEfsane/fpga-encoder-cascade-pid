@@ -1,0 +1,5 @@
+sim/work/
+*.ghw
+*.cf
+*.o
+.superpowers/
