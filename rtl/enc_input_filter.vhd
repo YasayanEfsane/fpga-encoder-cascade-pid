@@ -20,6 +20,8 @@ architecture rtl of enc_input_filter is
   signal cnt          : cnt_arr := (others => 0);
   -- After reset the outputs are seeded from the synchronized inputs (not '0'),
   -- so an encoder resting at any AB/Z level produces no startup edge.
+  -- Dependency: the seeding takes 3 clocks; quad_decoder's init window
+  -- (INIT_CLKS = 8) must outlast it, so lengthen both together.
   signal init_cnt     : natural range 0 to 3 := 0;
 begin
   process (clk)

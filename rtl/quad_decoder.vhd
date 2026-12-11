@@ -2,7 +2,10 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
--- x4 quadrature decoder. A leading B (00 -> 01 -> 11 -> 10) counts up.
+-- x4 quadrature decoder. With ab = a & b, the sequence 00 -> 01 -> 11 -> 10
+-- (B rises first, i.e. B leads A) counts up; the reverse counts down. In the
+-- servo, positive duty (dir = '1') must make this count increase: if the
+-- position runs away on the first enable, swap A/B (or the motor leads).
 -- A double-bit change is an invalid transition: pos holds, err_pulse fires
 -- for one clock and err_sticky latches until err_clr.
 -- Two counters: pos is Z-referenced (cleared on a Z rising edge while
@@ -27,8 +30,10 @@ architecture rtl of quad_decoder is
   signal pulse_r  : std_logic := '0';
   signal sticky_r : std_logic := '0';
   -- Init window after reset: prev_ab/z_prev are loaded from the inputs
-  -- without counting or flagging (covers enc_input_filter's seeding latency).
-  constant INIT_CLKS : natural := 4;
+  -- without counting or flagging. Dependency: it must outlast
+  -- enc_input_filter's output seeding (its outputs settle 3 clocks after
+  -- reset); 8 clocks leaves a 5-clock margin. Keep the two in step.
+  constant INIT_CLKS : natural := 8;
   signal init_cnt : natural range 0 to INIT_CLKS := 0;
 begin
   process (clk)

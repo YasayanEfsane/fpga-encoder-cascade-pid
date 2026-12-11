@@ -2,7 +2,9 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
--- One-clock tick every CLK_HZ/FS_HZ clocks.
+-- One-clock tick every CLK_HZ/FS_HZ clocks. CLK_HZ must be >= FS_HZ
+-- (failure otherwise); a CLK_HZ that is not a multiple of FS_HZ gives a
+-- warning, since the real rate is then CLK_HZ / floor(CLK_HZ/FS_HZ).
 entity sample_tick is
   generic (
     CLK_HZ : positive := 100_000_000;
@@ -15,9 +17,18 @@ entity sample_tick is
 end entity;
 
 architecture rtl of sample_tick is
-  constant PERIOD : positive := CLK_HZ / FS_HZ;
+  constant PERIOD : positive := maximum(1, CLK_HZ / FS_HZ);
   signal cnt : natural range 0 to PERIOD - 1 := 0;
 begin
+  assert CLK_HZ >= FS_HZ
+    report "sample_tick: CLK_HZ (" & integer'image(CLK_HZ) & ") < FS_HZ (" &
+           integer'image(FS_HZ) & ")"
+    severity failure;
+  assert CLK_HZ mod FS_HZ = 0
+    report "sample_tick: CLK_HZ (" & integer'image(CLK_HZ) & ") is not a multiple of FS_HZ (" &
+           integer'image(FS_HZ) & "); the tick rate is CLK_HZ / " & integer'image(PERIOD)
+    severity warning;
+
   process (clk)
   begin
     if rising_edge(clk) then
