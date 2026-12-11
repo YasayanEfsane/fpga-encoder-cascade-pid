@@ -11,6 +11,10 @@ use ieee.math_real.all;
 --   vel_track: mode 10, vel_ref = 512 (2 counts/sample = 5 rev/s). From
 --              200 ms to 300 ms after the step, |vel - 512| <= 26 (5 %) at
 --              every sample.
+--   vel_ramp : mode 10 from rest, vel_ref = a*t with acc_ref = a = 512 (Q16.16)
+--              for 160 samples (0 -> 320 = 3.1 rev/s). After a 60-sample
+--              settling window: -44 <= vel - vel_ref <= 16 at every sample,
+--              |mean acc - a| <= 128 and |acc - a| <= 400 at every sample.
 --   z_track  : continues vel_track with z_reset_en = '1' and the motor's index
 --              pulse (once per revolution) for 420 ms (>= 2 index pulses at
 --              5 rev/s). |vel - 512| <= 26 at every sample, |duty| < DUTY_MAX
@@ -57,9 +61,27 @@ architecture sim of tb_servo_closed_loop is
   constant VEL_TARGET : integer := 2 * 256;
   constant VEL_TOL    : integer := 26;
   constant CPR        : positive := 4000;
+  -- vel_ramp (see README "Closed-loop test" for the derivation of the bands)
+  constant RAMP_ACC    : integer := 512;   -- Q16.16: 1/128 count/sample^2 (195 rev/s^2)
+  constant RAMP_N      : integer := 160;   -- samples: vel_ref ramps 0 -> 320 (3.1 rev/s)
+  constant RAMP_SETTLE : integer := 60;    -- 6 ms: window fill (16) + 3 IIR tau (48)
+  -- With P-only velocity control the acceleration integrator must ramp the
+  -- duty against the rising back-EMF (KE * a = 1.28 duty counts/sample), which
+  -- needs an acc error of 1.28 / Ki_acc = 128 and so a velocity following
+  -- error of 128 / Kp_vel = 26 Q24.8. Lag band: 26 + one velocity quantum (16)
+  -- + one vel_ref step (2). Lead band: one quantum.
+  constant RAMP_LAG_TOL  : integer := 44;
+  constant RAMP_LEAD_TOL : integer := 16;
+  -- Mean acc over the 100-sample window: +-2 velocity quanta at the window
+  -- ends (2 * 4096 / 100 = 82) plus the ~10 % deficit while the following
+  -- error is still building (~50) -> 128 (25 %). Per sample: the periodic
+  -- quantum ripple (~+-125 for one 4096 step every 8 samples through the
+  -- 1/16 IIR) plus one stray quantum step (256) -> 400.
+  constant RAMP_ACC_MEAN_TOL : integer := 128;
+  constant RAMP_ACC_TOL      : integer := 400;
   -- z_track acceleration bound. One velocity quantum step (1/16 count/sample,
   -- a_raw = 4096 in Q16.16) moves the IIR output by 4096 >> 4 = 256; steady
-  -- tracking at 512 shows about 1.6 such steps stacked (416 measured). 1024
+  -- tracking at 512 shows one to two such steps stacked (340 measured). 1024
   -- allows four stacked steps. A Z reset leaking into the estimator jumps the
   -- window difference by ~4000 counts and |acc| by ~10^6.
   constant Z_ACC_MAX  : integer := 1024;
@@ -151,6 +173,8 @@ begin
     variable v, worst       : integer;
     variable n_before       : natural;
     variable worst_duty, worst_acc, wraps, p_prev : integer;
+    variable a, acc_sum : integer;
+    variable emin, emax, esum : integer;  -- vel - vel_ref over the ramp window
   begin
     rst <= '1';
     wait for 1 us;
@@ -212,6 +236,44 @@ begin
     check("pos_truth", truth_worst <= 1,
           "decoded position drifted from true_cnt by " & integer'image(truth_worst));
     n_before := truth_n;
+
+    ---------------------------------------------------------------- vel_ramp
+    mode <= "00";                       -- off: clears the loops (motor at rest)
+    wait for 10 ms;
+    check_enc("no_error");
+    acc_ref <= to_signed(RAMP_ACC, 32);
+    vel_ref <= to_signed(0, 32);
+    mode    <= "10";
+    worst_acc := 0; acc_sum := 0; emin := integer'high; emax := integer'low; esum := 0;
+    for n in 1 to RAMP_N loop
+      wait for SAMPLE_T;
+      check_enc("no_error");
+      -- vel_ref = n * RAMP_ACC / 256 (Q16.16 counts/sample^2 -> Q24.8 counts/sample)
+      vel_ref <= to_signed(n * RAMP_ACC / 256, 32);
+      if n > RAMP_SETTLE then
+        v := to_integer(dbg_vel) - (n - 1) * RAMP_ACC / 256;
+        if v > emax then emax := v; end if;
+        if v < emin then emin := v; end if;
+        esum := esum + v;
+        a := to_integer(dbg_acc);
+        acc_sum := acc_sum + a;
+        if abs (a - RAMP_ACC) > worst_acc then worst_acc := abs (a - RAMP_ACC); end if;
+      end if;
+    end loop;
+    acc_ref <= to_signed(0, 32);
+    report "vel_ramp: vel - vel_ref min/max/mean = " & integer'image(emin) & "/" &
+           integer'image(emax) & "/" & integer'image(esum / (RAMP_N - RAMP_SETTLE)) &
+           ", worst |acc - " & integer'image(RAMP_ACC) & "| = " & integer'image(worst_acc) &
+           ", mean acc = " & integer'image(acc_sum / (RAMP_N - RAMP_SETTLE)) severity note;
+    check("vel_ramp", emin >= -RAMP_LAG_TOL and emax <= RAMP_LEAD_TOL,
+          "vel - vel_ref left [" & integer'image(-RAMP_LAG_TOL) & ", " &
+          integer'image(RAMP_LEAD_TOL) & "]: min " & integer'image(emin) &
+          ", max " & integer'image(emax));
+    check("vel_ramp", abs (acc_sum / (RAMP_N - RAMP_SETTLE) - RAMP_ACC) <= RAMP_ACC_MEAN_TOL,
+          "mean acc " & integer'image(acc_sum / (RAMP_N - RAMP_SETTLE)) & " not within +-" &
+          integer'image(RAMP_ACC_MEAN_TOL) & " of " & integer'image(RAMP_ACC));
+    check("vel_ramp", worst_acc <= RAMP_ACC_TOL,
+          "|acc - acc_ref| reached " & integer'image(worst_acc) & " > " & integer'image(RAMP_ACC_TOL));
 
     --------------------------------------------------------------- vel_track
     mode <= "00";                       -- off: clears the loops (motor is at rest)
