@@ -80,8 +80,8 @@ Example: `vel = 512` → 2 counts/sample · 10 000 = 20 000 counts/s = 5 rev/s.
 | `DUTY_MAX` | 2375 | duty limit (95 % of `PWM_TOP` at 100 MHz) |
 
 Encoder edges must be at least `FILT_CYCLES + 3` clocks apart to pass the
-filter; at 100 MHz that is 110 ns, far below the ≈ 6.6 µs edge spacing of the
-reference motor at no-load speed.
+filter; at 100 MHz that is 110 ns. The reference motor's no-load speed gives
+about 6.6 µs between edges, so there is a wide margin.
 
 ## Modes
 
@@ -132,14 +132,23 @@ every clock is recorded; the unit testbench waveforms are small.
 `servo_top` (all default generics, 100 MHz) drives `motor_model`:
 `V = ±12 V · average(pwm)` over each 1 µs step, R = 2 Ω, L = 1 mH,
 Kt = Ke = 0.05, J = 1e-5 kg·m², b = 1e-5 N·m·s/rad, CPR = 4000. The model
-emits one quadrature edge per 2π/4000 of rotation and fails the run if two
-edges come closer than `FILT_CYCLES + 3` clocks.
+emits one quadrature edge per 2π/4000 of rotation, on 1 µs step boundaries,
+so edges are always a whole number of microseconds apart. It fails the run if
+two boundaries fall in one step. It also exposes ground truth for the
+testbench: `true_cnt` (the edge count it has emitted), `theta_cnt` (the
+continuous shaft angle in counts) and `min_gap` (the smallest edge spacing
+seen).
 
 | Case | Stimulus | Pass criterion | Result |
 |------|----------|----------------|--------|
 | `pos_step` | mode 11, `pos_ref` = 4000 from rest | enters \|pos − 4000\| ≤ 4 within 1.0 s and stays 100 ms; overshoot ≤ 10 % | settles at 100.7 ms, overshoot 19 counts (0.47 %) |
-| `vel_track` | mode 00 for 50 ms, then mode 10, `vel_ref` = 512 | \|vel − 512\| ≤ 26 at every sample from 200 ms to 300 ms | worst error 16 (one velocity LSB step, 3.1 %) |
+| `vel_track` | mode 00 for 50 ms, then mode 10, `vel_ref` = 512 | \|vel − 512\| ≤ 26 at every sample from 200 ms to 300 ms | worst error 16 (3.1 %), which is one velocity quantization step: 16 raw Q24.8 LSB = 1/16 count/sample |
 | `no_error` | — | `enc_error` stays `'0'` | never set |
+| ground truth | — | \|dbg_pos − true_cnt\| ≤ 1 at every `dbg_pos` update; after `pos_step` the true shaft angle is within ±5 counts of 4000; `min_gap` ≥ `FILT_CYCLES + 3` clocks | worst \|dbg_pos − true_cnt\| = 1 (sample tick between an edge and its decode); final angle 4001.66 counts; minimum edge gap 7 µs |
+
+The ground-truth checks do not depend on the decoder. When an edge was
+dropped on purpose (every 100th edge), the position and velocity checks still
+passed, but the ground-truth checks failed.
 
 ## Tuning procedure (inner → outer)
 
@@ -153,12 +162,13 @@ are entered as real factors in the testbench (`q16(x)` converts them).
    high-frequency loop gain (≈ 5 acc-LSB per duty count at 100 MHz) is well
    below 1, then raise `ki_acc` until the acceleration tracks the reference
    without large ripple. The acceleration estimate has roughly 2.5 ms of delay
-   (16-sample window plus IIR), which limits how far `ki_acc` can go: 0.02
-   tracked the reference closely in isolation, but left too little margin once
-   the outer loops were closed, so 0.01 was kept.
+   (16-sample window plus IIR), which limits how far `ki_acc` can go. In the
+   author's tuning runs, 0.02 tracked the reference more closely in isolation.
+   With all loops closed, though, it oscillated for some inertia variations, so
+   0.01 was kept.
 2. **Velocity loop** (mode `10`, step `vel_ref`). Raise `kp_vel` until the
    velocity reaches the reference quickly and stays within one or two velocity
-   LSBs. No `ki_vel` is needed: the acceleration integrator already removes the
+   quantization steps (16 raw Q24.8 LSB each). No `ki_vel` is needed: the acceleration integrator already removes the
    steady-state velocity error, and an extra integrator made the response
    overshoot and ring.
 3. **Position loop** (mode `11`, step `pos_ref`). Raise `kp_pos` until the step
@@ -176,7 +186,9 @@ Found gains (defaults for all generics, 100 MHz, `DUTY_MAX` = 2375):
 | velocity | 5.0 (327680) | 0 | 0 |
 | acceleration | 0.2 (13107) | 0.01 (655) | 0 |
 
-The same gains passed all three criteria in a model study with ±20–30 % changes
-of the rotor inertia and 3× viscous friction. Duty-dependent gains scale with
+In the author's tuning runs (a simplified off-line model that is not part of
+this repository), these gains also met the criteria with the rotor inertia
+changed by −20 % and +30 %, and with 3× viscous friction. Only the nominal
+motor is verified here. Duty-dependent gains scale with
 `PWM_TOP`: if `CLK_HZ` or `PWM_HZ` change, scale `kp_acc` and `ki_acc` by
 `PWM_TOP / 2500`.

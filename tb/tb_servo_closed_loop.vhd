@@ -12,6 +12,10 @@ use ieee.math_real.all;
 --              200 ms to 300 ms after the step, |vel - 512| <= 26 (5 %) at
 --              every sample.
 --   no_error : enc_error stays '0' (it is sticky, so sampling catches any hit).
+--   truth    : independent of the decoder. At every dbg_pos update,
+--              |dbg_pos - true_cnt| <= 1 (true_cnt = the motor's emitted edge
+--              count); after pos_step the true shaft angle is within
+--              +-(4 + 1) counts of 4000; edges never closer than FILT+3 clocks.
 entity tb_servo_closed_loop is
 end entity;
 
@@ -52,6 +56,13 @@ architecture sim of tb_servo_closed_loop is
   signal mode         : std_logic_vector(1 downto 0) := "00";
   signal pos_ref, vel_ref, acc_ref : signed(31 downto 0) := (others => '0');
   signal dbg_pos, dbg_vel, dbg_acc, dbg_duty : signed(31 downto 0);
+
+  -- motor ground truth, and the decoded-vs-true monitor's results
+  signal true_cnt    : integer;
+  signal theta_cnt   : real;
+  signal min_gap     : time;
+  signal truth_worst : natural := 0;   -- max |dbg_pos - true_cnt| seen so far
+  signal truth_n     : natural := 0;   -- number of comparisons made
 begin
   clk <= not clk after CLK_T / 2;
 
@@ -71,8 +82,25 @@ begin
       dbg_duty => dbg_duty);
 
   motor : entity work.motor_model
-    generic map (CPR => 4000, MIN_EDGE_GAP => (FILT + 3) * CLK_T)
-    port map (pwm => pwm, dir => dir, enc_a => enc_a, enc_b => enc_b);
+    generic map (CPR => 4000)
+    port map (pwm => pwm, dir => dir, enc_a => enc_a, enc_b => enc_b,
+              true_cnt => true_cnt, theta_cnt => theta_cnt, min_gap => min_gap);
+
+  -- Decoded position vs. the motor's true edge count, compared every time
+  -- dbg_pos updates (at a sample tick). The decode path lags the encoder by
+  -- about 13 clocks, far less than the shortest edge spacing (~6.6 us), so a
+  -- correct decoder is never more than 1 count behind.
+  truth : process
+    variable d : natural;
+  begin
+    wait until rst = '0';
+    loop
+      wait on dbg_pos;
+      d := abs (to_integer(dbg_pos) - true_cnt);
+      if d > truth_worst then truth_worst <= d; end if;
+      truth_n <= truth_n + 1;
+    end loop;
+  end process;
 
   stim : process
     variable fails : natural := 0;
@@ -100,6 +128,7 @@ begin
     variable in_band, held  : boolean;
     variable p, max_pos     : integer;
     variable v, worst       : integer;
+    variable n_before       : natural;
   begin
     rst <= '1';
     wait for 1 us;
@@ -145,8 +174,25 @@ begin
     check("pos_step", (max_pos - POS_TARGET) * 10 <= POS_TARGET,
           "overshoot " & integer'image(max_pos - POS_TARGET) & " counts > 10 %");
 
+    -- ground truth: the shaft really is where the decoder says
+    p := to_integer(dbg_pos);
+    report "pos_step: dbg_pos " & integer'image(p) & ", true_cnt " &
+           integer'image(true_cnt) & ", theta " &
+           integer'image(integer(round(theta_cnt * 100.0))) &
+           " hundredths of a count; worst |dbg_pos - true_cnt| so far " &
+           integer'image(truth_worst) & " over " & integer'image(truth_n) &
+           " updates" severity note;
+    check("pos_truth", abs (p - true_cnt) <= 1,
+          "dbg_pos " & integer'image(p) & " vs true_cnt " & integer'image(true_cnt));
+    check("pos_truth", abs (theta_cnt - real(POS_TARGET)) <= real(POS_TOL + 1),
+          "true shaft angle " & real'image(theta_cnt) & " counts is outside +-" &
+          integer'image(POS_TOL + 1) & " of the target");
+    check("pos_truth", truth_worst <= 1,
+          "decoded position drifted from true_cnt by " & integer'image(truth_worst));
+    n_before := truth_n;
+
     --------------------------------------------------------------- vel_track
-    mode <= "00";                       -- off: motor coasts to rest
+    mode <= "00";                       -- off: clears the loops (motor is at rest)
     wait for 50 ms;
     check_enc("no_error");
     vel_ref <= to_signed(VEL_TARGET, 32);
@@ -163,6 +209,18 @@ begin
            integer'image(worst) severity note;
     check("vel_track", worst <= VEL_TOL,
           "worst error " & integer'image(worst) & " > " & integer'image(VEL_TOL));
+    report "vel_track: worst |dbg_pos - true_cnt| = " & integer'image(truth_worst) &
+           " over " & integer'image(truth_n - n_before) & " updates" severity note;
+    check("vel_truth", truth_worst <= 1,
+          "decoded position drifted from true_cnt by " & integer'image(truth_worst));
+    check("vel_truth", truth_n - n_before >= 1000,
+          "only " & integer'image(truth_n - n_before) & " position updates compared");
+
+    -- encoder edge spacing vs. what enc_input_filter accepts
+    report "motor_model: minimum edge gap " & integer'image(min_gap / 1 ns) &
+           " ns (filter needs " & integer'image((FILT + 3) * CLK_T / 1 ns) &
+           " ns)" severity note;
+    check("edge_gap", min_gap >= (FILT + 3) * CLK_T, "edges closer than the filter accepts");
 
     check_enc("no_error");
     if fails = 0 then

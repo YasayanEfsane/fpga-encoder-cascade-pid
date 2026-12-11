@@ -11,24 +11,31 @@ use ieee.math_real.all;
 -- and emits one quadrature edge each time theta crosses a 2*pi/CPR boundary
 -- (AB sequence 00 -> 01 -> 11 -> 10 for positive rotation, i.e. counting up
 -- in quad_decoder). The pwm average is exact: high time is measured from the
--- pwm/dir events, not sampled. More than one boundary per step, or two edges
--- closer than MIN_EDGE_GAP, is a model/filter violation and fails the run.
+-- pwm/dir events, not sampled. More than one boundary in one step fails the
+-- run. Edges fall on step boundaries, so edge spacing is a multiple of DT.
+-- Ground truth for the testbench:
+--   true_cnt  = floor(theta * CPR / 2pi), the count the encoder has emitted
+--   theta_cnt = theta * CPR / 2pi (continuous shaft angle in counts)
+--   min_gap   = smallest spacing seen so far between two encoder edges
+--               (TIME'HIGH until the second edge)
 entity motor_model is
   generic (
-    CPR          : positive := 4000;
-    VSUP         : real     := 12.0;     -- V
-    R            : real     := 2.0;      -- ohm
-    L            : real     := 1.0e-3;   -- H
-    KT           : real     := 0.05;     -- N*m/A
-    KE           : real     := 0.05;     -- V*s/rad
-    J            : real     := 1.0e-5;   -- kg*m^2
-    B            : real     := 1.0e-5;   -- N*m*s/rad
-    DT           : time     := 1 us;
-    MIN_EDGE_GAP : time     := 0 ns
+    CPR  : positive := 4000;
+    VSUP : real     := 12.0;     -- V
+    R    : real     := 2.0;      -- ohm
+    L    : real     := 1.0e-3;   -- H
+    KT   : real     := 0.05;     -- N*m/A
+    KE   : real     := 0.05;     -- V*s/rad
+    J    : real     := 1.0e-5;   -- kg*m^2
+    B    : real     := 1.0e-5;   -- N*m*s/rad
+    DT   : time     := 1 us
   );
   port (
     pwm, dir     : in  std_logic;
-    enc_a, enc_b : out std_logic
+    enc_a, enc_b : out std_logic;
+    true_cnt     : out integer;
+    theta_cnt    : out real;
+    min_gap      : out time
   );
 end entity;
 
@@ -56,9 +63,13 @@ begin
     variable cnt, cnt_new : integer := 0;
     variable last_edge   : time := 0 ns;
     variable any_edge    : boolean := false;
+    variable gap_min     : time := time'high;
   begin
-    enc_a <= '0';
-    enc_b <= '0';
+    enc_a     <= '0';
+    enc_b     <= '0';
+    true_cnt  <= 0;
+    theta_cnt <= 0.0;
+    min_gap   <= time'high;
     loop
       -- signed pwm on-time over [now, now + DT)
       t_end   := now + DT;
@@ -76,18 +87,21 @@ begin
       i     := i + (v - R * i - KE * w) / L * DT_S;
       w     := w + (KT * i - B * w) / J * DT_S;
       theta := theta + w * DT_S;
+      theta_cnt <= theta * CNT_PER_RAD;
 
       cnt_new := integer(floor(theta * CNT_PER_RAD));
       if cnt_new /= cnt then
         assert abs (cnt_new - cnt) = 1
           report "motor_model: " & integer'image(abs (cnt_new - cnt)) &
                  " encoder edges in one step (too fast for DT)" severity failure;
-        assert not any_edge or now - last_edge >= MIN_EDGE_GAP
-          report "motor_model: edges " & time'image(now - last_edge) &
-                 " apart, below MIN_EDGE_GAP" severity failure;
+        if any_edge and now - last_edge < gap_min then
+          gap_min := now - last_edge;
+          min_gap <= gap_min;
+        end if;
         any_edge  := true;
         last_edge := now;
         cnt := cnt_new;
+        true_cnt <= cnt;
         case cnt mod 4 is
           when 0      => enc_a <= '0'; enc_b <= '0';
           when 1      => enc_a <= '0'; enc_b <= '1';

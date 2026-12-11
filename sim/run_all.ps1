@@ -26,7 +26,7 @@ else {
 # Start from an empty library: re-analyzing into a stale one can leave a unit
 # that analyzed against an old dependency "obsoleted" (the retry loop below
 # only re-runs files that failed).
-if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+if (Test-Path $work) { Remove-Item -Recurse -Force $work -ErrorAction Stop }
 New-Item -ItemType Directory -Force $work | Out-Null
 Set-Location $root
 
