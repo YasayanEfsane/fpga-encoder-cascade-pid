@@ -10,6 +10,8 @@ use work.servo_pkg.all;
 -- changing them mid-sequence only skews the sample between loops.
 -- Loops that become active after a mode change have their bank cleared
 -- (integrator = 0, yprev = current measurement). Start while busy is ignored.
+-- Latency: ctrl_valid follows start by at most 3 * (pid_core 8 + 3) clocks
+-- (33 for mode 11), well inside the 10 000-clock sample period.
 entity cascade_controller is
   generic (
     VEL_MAX  : natural := 40 * 256;

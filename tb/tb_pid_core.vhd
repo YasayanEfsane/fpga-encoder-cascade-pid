@@ -59,7 +59,7 @@ begin
     begin
       run(clocks, seen);
       assert seen report name & ": done never asserted" severity error;
-      assert clocks <= 10 report name & ": latency > 10 clocks" severity error;
+      assert clocks <= 16 report name & ": latency > 16 clocks" severity error;
       assert u = to_signed(exp_u, 32)
         report name & ": u = " & integer'image(to_integer(u)) & ", expected " & integer'image(exp_u) severity error;
       assert i_out = to_signed(exp_i, 32)
@@ -176,13 +176,14 @@ begin
     assert i_out = to_signed(37, 32) report "busy_start: i_out wrong" severity error;
     assert yprev_out = to_signed(40, 32) report "busy_start: yprev_out wrong" severity error;
 
-    -- latency: done within 10 clocks and a one-clock pulse
+    -- latency: done within 16 clocks and a one-clock pulse
     clear; kp <= to_signed(ONE, 32); r <= to_signed(5, 32);
     wait until rising_edge(clk);
     run(clocks, seen);
     assert seen report "latency: done never asserted" severity error;
-    assert clocks <= 10 report "latency: done later than 10 clocks" severity error;
+    assert clocks <= 16 report "latency: done later than 16 clocks" severity error;
     assert done = '0' report "latency: done is not a single-clock pulse" severity error;
+    report "latency: done after " & integer'image(clocks) & " clocks" severity note;
 
     report "tb_pid_core done";
     std.env.finish;

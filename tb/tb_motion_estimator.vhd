@@ -19,6 +19,11 @@ architecture sim of tb_motion_estimator is
   signal rst_none : std_logic := '0';  -- never asserted: keeps the period check independent of do_reset
   signal ticks_seen : natural := 0;
   signal spacing_ok : boolean := false;
+
+  -- valid timing monitor results
+  signal lat_worst  : natural := 0;    -- max clocks from tick rise to valid rise
+  signal lat_n      : natural := 0;    -- number of tick -> valid pairs measured
+  signal sync_bad   : natural := 0;    -- clocks where pos/vel/acc changed without valid
 begin
   clk <= not clk after CLK_T / 2;
 
@@ -45,6 +50,37 @@ begin
     ticks_seen <= 2;
     spacing_ok <= (now - t0 = 10_000 * CLK_T);
     wait;
+  end process;
+
+  -- valid_timing: valid rises at most 4 clocks after tick, and pos/vel/acc
+  -- only ever change on a clock where valid is high (published together).
+  vmon : process (clk)
+    variable counting : boolean := false;
+    variable n        : natural := 0;
+    variable pp, vp, ap : signed(31 downto 0) := (others => '0');
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        counting := false;
+      else
+        if counting then
+          n := n + 1;
+          if valid = '1' then
+            counting := false;
+            if n > lat_worst then lat_worst <= n; end if;
+            lat_n <= lat_n + 1;
+          end if;
+        end if;
+        if tick = '1' then
+          counting := true;
+          n := 0;
+        end if;
+      end if;
+      if (pos /= pp or vel /= vp or acc /= ap) and valid /= '1' and rst = '0' then
+        sync_bad <= sync_bad + 1;
+      end if;
+      pp := pos; vp := vel; ap := acc;
+    end if;
   end process;
 
   stim : process
@@ -133,6 +169,15 @@ begin
     wait for 30_000 * CLK_T;
     assert ticks_seen = 2 report "tick_period: fewer than two ticks seen" severity error;
     assert spacing_ok report "tick_period: spacing /= 10000 clocks" severity error;
+
+    -- valid_timing results (gathered over every step above)
+    report "valid_timing: worst tick -> valid " & integer'image(lat_worst) &
+           " clocks over " & integer'image(lat_n) & " samples" severity note;
+    assert lat_n > 500 report "valid_timing: too few samples measured" severity error;
+    assert lat_worst <= 4 report "valid_timing: valid later than 4 clocks after tick" severity error;
+    assert sync_bad = 0
+      report "valid_timing: pos/vel/acc changed without valid on " &
+             integer'image(sync_bad) & " clocks" severity error;
 
     report "tb_motion_estimator done";
     std.env.finish;

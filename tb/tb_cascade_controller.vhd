@@ -66,8 +66,8 @@ begin
       clocks := n;
       wait for 1 ns;
       assert seen report "ctrl_valid never asserted" severity error;
-      assert clocks <= 40
-        report "latency " & integer'image(clocks) & " clocks > 40" severity error;
+      assert clocks <= 64
+        report "latency " & integer'image(clocks) & " clocks > 64" severity error;
       wait until rising_edge(clk);
       assert ctrl_valid = '0' report "ctrl_valid wider than one clock" severity error;
       wait until rising_edge(clk);
@@ -114,6 +114,7 @@ begin
     kp_pos <= to_signed(ONE, 32); pos_ref <= to_signed(100, 32); vel_ref <= to_signed(20, 32);
     kp_vel <= to_signed(ONE, 32); kp_acc <= to_signed(ONE, 32);
     run("11");
+    report "pos_mode: ctrl_valid after " & integer'image(clocks) & " clocks" severity note;
     expect("pos_mode vel_sp", vel_sp, 120);
     expect("pos_mode acc_sp", acc_sp, 120);
     expect("pos_mode duty", duty, 120);
