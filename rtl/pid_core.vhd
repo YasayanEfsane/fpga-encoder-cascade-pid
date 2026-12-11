@@ -8,8 +8,8 @@ use work.servo_pkg.all;
 -- passes i_in / yprev_in and collects i_out / yprev_out (inputs sampled on
 -- start).
 --
--- Pipeline (one state per clock; each state has at most one adder or one
--- multiplier between registers):
+-- Pipeline (one state per clock; each state holds the multiplier, or one
+-- adder level followed by saturation/compare logic, between registers):
 --   S_IDLE  sample inputs on start
 --   S_PREP  e = r - y, dy = y - yprev               (registered)
 --   S_MUL_P prod <= kp * e                          (raw 64-bit product)
