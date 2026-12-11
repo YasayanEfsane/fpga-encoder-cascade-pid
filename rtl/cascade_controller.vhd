@@ -10,6 +10,9 @@ use work.servo_pkg.all;
 -- changing them mid-sequence only skews the sample between loops.
 -- Loops that become active after a mode change have their bank cleared
 -- (integrator = 0, yprev = current measurement). Start while busy is ignored.
+-- The position loop runs pid_core with wrap = '1' (modular error and
+-- derivative, so a reference/position pair straddling +-2^31 still gives the
+-- short-way error); the velocity and acceleration loops saturate.
 -- Latency: ctrl_valid follows start by at most 3 * (pid_core 8 + 3) clocks
 -- (33 for mode 11), well inside the 10 000-clock sample period.
 entity cascade_controller is
@@ -47,7 +50,7 @@ architecture rtl of cascade_controller is
   signal vel_sp_r, acc_sp_r : word_t := (others => '0');
 
   -- pid_core hookup
-  signal pid_start, pid_done : std_logic;
+  signal pid_start, pid_done, pid_wrap : std_logic;
   signal c_r, c_y, c_ff, c_kp, c_ki, c_kd, c_i, c_yp : word_t;
   signal c_umax : natural;
   signal pid_u, pid_i, pid_yp : word_t;
@@ -75,7 +78,7 @@ begin
   acc_sp <= acc_sp_r;
 
   core : entity work.pid_core
-    port map (clk => clk, rst => rst, start => pid_start,
+    port map (clk => clk, rst => rst, start => pid_start, wrap => pid_wrap,
               r => c_r, y => c_y, ff => c_ff, kp => c_kp, ki => c_ki, kd => c_kd,
               u_max => c_umax, i_in => c_i, yprev_in => c_yp,
               u => pid_u, i_out => pid_i, yprev_out => pid_yp, done => pid_done);
@@ -83,6 +86,7 @@ begin
   pid_start <= '1' when state = S_GO else '0';
 
   -- per-loop operand selection
+  pid_wrap <= '1' when sel = L_POS else '0';
   with sel select c_r <= pos_ref when L_POS, vel_sp_r when L_VEL, acc_sp_r when L_ACC;
   with sel select c_y <= pos when L_POS, vel when L_VEL, acc when L_ACC;
   with sel select c_ff <= vel_ref when L_POS, acc_ref when L_VEL,

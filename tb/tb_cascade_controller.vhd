@@ -119,6 +119,27 @@ begin
     expect("pos_mode acc_sp", acc_sp, 120);
     expect("pos_mode duty", duty, 120);
 
+    -- pos_wrap: pos_ref and pos straddle +-2**31. The position loop uses a modular
+    -- error: pos_ref = WORD_MIN + 5, pos = WORD_MAX - 4 -> e = +10 -> vel_sp = 10.
+    clear;
+    kp_pos <= to_signed(ONE, 32); pos_ref <= WORD_MIN + 5; pos <= WORD_MAX - 4;
+    kp_vel <= to_signed(ONE, 32); kp_acc <= to_signed(ONE, 32);
+    run("11");
+    expect("pos_wrap vel_sp", vel_sp, 10);
+    expect("pos_wrap acc_sp", acc_sp, 10);
+    expect("pos_wrap duty", duty, 10);
+    -- and the other way: pos_ref = WORD_MAX - 4, pos = WORD_MIN + 5 -> e = -10
+    pos_ref <= WORD_MAX - 4; pos <= WORD_MIN + 5;
+    run("11");
+    expect("pos_wrap neg vel_sp", vel_sp, -10);
+
+    -- vel_nowrap: the velocity loop still saturates. vel_sp = VEL_MAX, vel = WORD_MIN:
+    -- e saturates to +WORD_MAX (a wrapping error would be negative) -> acc_sp = +ACC_MAX.
+    clear;
+    kp_vel <= to_signed(ONE, 32); vel_ref <= to_signed(VEL_MAX, 32); vel <= WORD_MIN;
+    run("10");
+    expect("vel_nowrap acc_sp", acc_sp, ACC_MAX);
+
     -- ff_limit: large position error -> vel_sp = VEL_MAX
     clear;
     kp_pos <= to_signed(ONE, 32); pos_ref <= to_signed(1_000_000, 32);

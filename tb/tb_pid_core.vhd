@@ -11,6 +11,7 @@ architecture sim of tb_pid_core is
   constant ONE   : integer := 65536;  -- 1.0 in Q16.16
 
   signal clk, rst, start, done : std_logic := '0';
+  signal wrap                  : std_logic := '0';
   signal r, y, ff, kp, ki, kd  : signed(31 downto 0) := (others => '0');
   signal i_in, yprev_in        : signed(31 downto 0) := (others => '0');
   signal u_max                 : natural := 1_000_000;
@@ -19,7 +20,7 @@ begin
   clk <= not clk after CLK_T / 2;
 
   dut : entity work.pid_core
-    port map (clk => clk, rst => rst, start => start,
+    port map (clk => clk, rst => rst, start => start, wrap => wrap,
               r => r, y => y, ff => ff, kp => kp, ki => ki, kd => kd,
               u_max => u_max, i_in => i_in, yprev_in => yprev_in,
               u => u, i_out => i_out, yprev_out => yprev_out, done => done);
@@ -35,7 +36,7 @@ begin
       r <= (others => '0'); y <= (others => '0'); ff <= (others => '0');
       kp <= (others => '0'); ki <= (others => '0'); kd <= (others => '0');
       i_in <= (others => '0'); yprev_in <= (others => '0');
-      u_max <= 1_000_000;
+      u_max <= 1_000_000; wrap <= '0';
       wait until rising_edge(clk);
     end procedure;
 
@@ -130,6 +131,22 @@ begin
     clear; kd <= WORD_MAX; y <= WORD_MIN; yprev_in <= WORD_MAX;
     wait until rising_edge(clk);
     check("d_negsat", 1_000_000, 0, -2147483647 - 1);
+
+    -- wrap_e: wrap = '1', r = WORD_MIN + 5, y = WORD_MAX - 4 -> e = +10 (modular), u = 10
+    clear; kp <= to_signed(ONE, 32); r <= WORD_MIN + 5; y <= WORD_MAX - 4; wrap <= '1';
+    wait until rising_edge(clk);
+    check("wrap_e", 10, 0, 2147483647 - 4);
+
+    -- wrap_d: wrap = '1', y = WORD_MIN + 2, yprev = WORD_MAX - 1 -> y - yprev = +4, D = -4
+    clear; kd <= to_signed(ONE, 32); r <= WORD_MIN + 2; y <= WORD_MIN + 2;
+    yprev_in <= WORD_MAX - 1; wrap <= '1';
+    wait until rising_edge(clk);
+    check("wrap_d", -4, 0, -2147483647 + 1);
+
+    -- nowrap: same operands as wrap_e with wrap = '0' -> e saturates to WORD_MIN, u = -u_max
+    clear; kp <= to_signed(ONE, 32); r <= WORD_MIN + 5; y <= WORD_MAX - 4; wrap <= '0';
+    wait until rising_edge(clk);
+    check("nowrap", -1_000_000, 0, 2147483647 - 4);
 
     -- sample_on_start: every input changes on the clock after start; result must be unchanged
     -- e = 60: P = 120, I = 30 -> i_out = 37, D = -(40 - 30) = -10, ff = 5 -> u = 152

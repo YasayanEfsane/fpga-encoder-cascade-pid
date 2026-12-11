@@ -22,6 +22,10 @@ use work.servo_pkg.all;
 -- rnd() is the Q16.16 round-half-up + saturate of mul_q16. done rises 8
 -- clocks after the start clock.
 --
+-- wrap: when '1', e = r - y and dy = y - yprev are modular 32-bit differences
+-- (for position, whose counter wraps); when '0' they saturate. Every other
+-- add saturates in both cases.
+--
 -- Gains must be non-negative: anti-windup freezes the integrator when u is
 -- beyond u_max and e pushes the same way, which assumes ki >= 0 (and kp >= 0).
 --
@@ -30,6 +34,7 @@ use work.servo_pkg.all;
 entity pid_core is
   port (
     clk, rst, start : in  std_logic;
+    wrap            : in  std_logic;
     r, y, ff        : in  signed(31 downto 0);
     kp, ki, kd      : in  signed(31 downto 0);
     u_max           : in  natural;
@@ -47,6 +52,7 @@ architecture rtl of pid_core is
   -- sampled inputs
   signal r_r, y_r, ff_r, kp_r, ki_r, kd_r, i_r, yp_r : word_t := (others => '0');
   signal umax_r : natural := 0;
+  signal wrap_r : std_logic := '0';
 
   -- pipeline registers
   signal e_r, dy_r      : word_t := (others => '0');
@@ -79,7 +85,7 @@ begin
         r_r <= (others => '0'); y_r <= (others => '0'); ff_r <= (others => '0');
         kp_r <= (others => '0'); ki_r <= (others => '0'); kd_r <= (others => '0');
         i_r <= (others => '0'); yp_r <= (others => '0');
-        umax_r <= 0;
+        umax_r <= 0; wrap_r <= '0';
         e_r <= (others => '0'); dy_r <= (others => '0');
         prod_r <= (others => '0');
         p_r <= (others => '0'); ii_r <= (others => '0'); dm_r <= (others => '0');
@@ -93,12 +99,18 @@ begin
               r_r <= r; y_r <= y; ff_r <= ff;
               kp_r <= kp; ki_r <= ki; kd_r <= kd;
               umax_r <= u_max; i_r <= i_in; yp_r <= yprev_in;
+              wrap_r <= wrap;
               state <= S_PREP;
             end if;
 
           when S_PREP =>
-            e_r  <= sat_sub(r_r, y_r);
-            dy_r <= sat_sub(y_r, yp_r);
+            if wrap_r = '1' then
+              e_r  <= r_r - y_r;    -- modular
+              dy_r <= y_r - yp_r;
+            else
+              e_r  <= sat_sub(r_r, y_r);
+              dy_r <= sat_sub(y_r, yp_r);
+            end if;
             state <= S_MUL_P;
 
           when S_MUL_P =>
