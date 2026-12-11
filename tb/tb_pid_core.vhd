@@ -1,0 +1,141 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.servo_pkg.all;
+
+entity tb_pid_core is
+end entity;
+
+architecture sim of tb_pid_core is
+  constant CLK_T : time := 10 ns;
+  constant ONE   : integer := 65536;  -- 1.0 in Q16.16
+
+  signal clk, rst, start, done : std_logic := '0';
+  signal r, y, ff, kp, ki, kd  : signed(31 downto 0) := (others => '0');
+  signal i_in, yprev_in        : signed(31 downto 0) := (others => '0');
+  signal u_max                 : natural := 1_000_000;
+  signal u, i_out, yprev_out   : signed(31 downto 0);
+begin
+  clk <= not clk after CLK_T / 2;
+
+  dut : entity work.pid_core
+    port map (clk => clk, rst => rst, start => start,
+              r => r, y => y, ff => ff, kp => kp, ki => ki, kd => kd,
+              u_max => u_max, i_in => i_in, yprev_in => yprev_in,
+              u => u, i_out => i_out, yprev_out => yprev_out, done => done);
+
+  stim : process
+    variable clocks : natural;
+    variable seen   : boolean;
+
+    -- all inputs back to zero, u_max large
+    procedure clear is
+    begin
+      r <= (others => '0'); y <= (others => '0'); ff <= (others => '0');
+      kp <= (others => '0'); ki <= (others => '0'); kd <= (others => '0');
+      i_in <= (others => '0'); yprev_in <= (others => '0');
+      u_max <= 1_000_000;
+      wait until rising_edge(clk);
+    end procedure;
+
+    -- pulse start for one clock, wait for done, report latency in clocks
+    procedure run(variable lat : out natural; variable seen : out boolean) is
+      variable n : natural := 0;
+    begin
+      start <= '1';
+      wait until rising_edge(clk);
+      start <= '0';
+      while done /= '1' and n < 50 loop
+        wait until rising_edge(clk);
+        n := n + 1;
+      end loop;
+      seen := (done = '1');  -- sampled just after the edge: done is one clock wide
+      lat := n;
+      wait for 1 ns;
+    end procedure;
+
+    procedure check(name : string; exp_u, exp_i, exp_yp : integer) is
+    begin
+      run(clocks, seen);
+      assert seen report name & ": done never asserted" severity error;
+      assert clocks <= 10 report name & ": latency > 10 clocks" severity error;
+      assert u = to_signed(exp_u, 32)
+        report name & ": u = " & integer'image(to_integer(u)) & ", expected " & integer'image(exp_u) severity error;
+      assert i_out = to_signed(exp_i, 32)
+        report name & ": i_out = " & integer'image(to_integer(i_out)) & ", expected " & integer'image(exp_i) severity error;
+      assert yprev_out = to_signed(exp_yp, 32)
+        report name & ": yprev_out = " & integer'image(to_integer(yprev_out)) & ", expected " & integer'image(exp_yp) severity error;
+    end procedure;
+  begin
+    rst <= '1';
+    wait until rising_edge(clk);
+    wait until rising_edge(clk);
+    rst <= '0';
+    wait until rising_edge(clk);
+
+    -- p_only: kp = 2.0, e = 60 -> 120
+    clear; kp <= to_signed(2 * ONE, 32); r <= to_signed(100, 32); y <= to_signed(40, 32);
+    wait until rising_edge(clk);
+    check("p_only", 120, 0, 40);
+
+    -- i_only: ki = 0.5, e = 10, i_in = 7 -> i_out = 12, u = 12
+    clear; ki <= to_signed(ONE / 2, 32); r <= to_signed(10, 32); i_in <= to_signed(7, 32);
+    wait until rising_edge(clk);
+    check("i_only", 12, 12, 0);
+
+    -- d_only: kd = 1.0, y = 50, yprev = 30, r = 50 -> u = -20
+    clear; kd <= to_signed(ONE, 32); y <= to_signed(50, 32); yprev_in <= to_signed(30, 32);
+    r <= to_signed(50, 32);
+    wait until rising_edge(clk);
+    check("d_only", -20, 0, 50);
+
+    -- ff: gains 0, ff = 33 -> u = 33
+    clear; ff <= to_signed(33, 32);
+    wait until rising_edge(clk);
+    check("ff", 33, 0, 0);
+
+    -- sat: kp = 10.0, e = 1000, u_max = 2375 -> u = 2375, integrator untouched
+    clear; kp <= to_signed(10 * ONE, 32); r <= to_signed(1000, 32); u_max <= 2375;
+    wait until rising_edge(clk);
+    check("sat", 2375, 0, 0);
+
+    -- anti_windup: ki = kp = 1.0, e = 500, i_in = 2000 -> i_out kept, u = 2375
+    clear; kp <= to_signed(ONE, 32); ki <= to_signed(ONE, 32); r <= to_signed(500, 32);
+    i_in <= to_signed(2000, 32); u_max <= 2375;
+    wait until rising_edge(clk);
+    check("anti_windup", 2375, 2000, 0);
+
+    -- unwind: same with e = -500 -> i_out = 1500, u = -500 + 1500 = 1000
+    r <= to_signed(-500, 32);
+    wait until rising_edge(clk);
+    check("unwind", 1000, 1500, 0);
+
+    -- overflow: kp = WORD_MAX, e = WORD_MAX/2 -> u = +u_max (no wrap)
+    clear; kp <= WORD_MAX; r <= WORD_MAX / 2;
+    wait until rising_edge(clk);
+    check("overflow", 1_000_000, 0, 0);
+
+    -- neg_overflow: kp = WORD_MAX, e = -(WORD_MAX/2) -> u = -u_max
+    r <= -(WORD_MAX / 2);
+    wait until rising_edge(clk);
+    check("neg_overflow", -1_000_000, 0, 0);
+
+    -- d_min: y - yprev saturates, D = -mul(kd, WORD_MAX) saturates to WORD_MIN+..., u = -u_max
+    clear; kd <= WORD_MAX; y <= WORD_MAX; yprev_in <= WORD_MIN; r <= WORD_MAX;
+    wait until rising_edge(clk);
+    run(clocks, seen);
+    assert seen report "d_sat: done never asserted" severity error;
+    assert u = to_signed(-1_000_000, 32) report "d_sat: u /= -u_max" severity error;
+
+    -- latency: done within 10 clocks and a one-clock pulse
+    clear; kp <= to_signed(ONE, 32); r <= to_signed(5, 32);
+    wait until rising_edge(clk);
+    run(clocks, seen);
+    assert seen report "latency: done never asserted" severity error;
+    assert clocks <= 10 report "latency: done later than 10 clocks" severity error;
+    assert done = '0' report "latency: done is not a single-clock pulse" severity error;
+
+    report "tb_pid_core done";
+    std.env.finish;
+  end process;
+end architecture;
