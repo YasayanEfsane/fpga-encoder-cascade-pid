@@ -40,6 +40,14 @@ begin
               z_reset_en => '0', err_clr => err_clr2, pos => pos2,
               err_pulse => err_pulse2, err_sticky => err_sticky2);
 
+  -- decoder 1 never sees an invalid transition: err_pulse must stay low
+  mon : process (clk)
+  begin
+    if rising_edge(clk) then
+      assert err_pulse = '0' report "unexpected err_pulse on main decoder" severity error;
+    end if;
+  end process;
+
   stim : process
     variable phase : integer := 0;
     procedure settle is
@@ -47,10 +55,18 @@ begin
       wait for (FILT_CYCLES + 6) * CLK_T;
     end procedure;
   begin
+    -- reset with A=B=1 and Z=1 (z_reset_en='1'): no startup count/error/zero
+    a_raw <= '1'; b_raw <= '1'; z_raw <= '1'; z_reset_en <= '1';
+    phase := 2;
     rst <= '1';
     wait for 5 * CLK_T;
     rst <= '0';
-    wait for 5 * CLK_T;
+    wait for 30 * CLK_T;
+    assert pos = to_signed(0, 32) report "startup: pos /= 0" severity error;
+    assert err_sticky = '0' report "startup: spurious sticky" severity error;
+    z_raw <= '0';
+    settle;
+    assert pos = to_signed(0, 32) report "startup: z fall changed pos" severity error;
 
     -- fwd
     enc_step(a_raw, b_raw, phase, +1, 400, (FILT_CYCLES + 4) * CLK_T);
@@ -74,7 +90,13 @@ begin
     -- invalid: both bits change on the same clock
     wait until rising_edge(clk);
     a_d <= '1'; b_d <= '1';
-    wait for 5 * CLK_T;
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    assert err_pulse2 = '1' report "invalid: err_pulse not asserted" severity error;
+    wait until rising_edge(clk);
+    wait for 1 ns;
+    assert err_pulse2 = '0' report "invalid: err_pulse wider than one clock" severity error;
+    wait for 4 * CLK_T;
     assert err_sticky2 = '1' report "invalid: sticky not set" severity error;
     assert pos2 = to_signed(0, 32) report "invalid: pos changed" severity error;
     err_clr2 <= '1';

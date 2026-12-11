@@ -18,6 +18,9 @@ architecture rtl of enc_input_filter is
   signal outv         : std_logic_vector(2 downto 0) := (others => '0');
   type cnt_arr is array (0 to 2) of natural range 0 to FILT_CYCLES;
   signal cnt          : cnt_arr := (others => 0);
+  -- After reset the outputs are seeded from the synchronized inputs (not '0'),
+  -- so an encoder resting at any AB/Z level produces no startup edge.
+  signal init_cnt     : natural range 0 to 3 := 0;
 begin
   process (clk)
   begin
@@ -27,9 +30,16 @@ begin
         sync2 <= (others => '0');
         outv  <= (others => '0');
         cnt   <= (others => 0);
+        init_cnt <= 0;
       else
         sync1 <= z_in & b_in & a_in;
         sync2 <= sync1;
+        if init_cnt < 3 then
+          init_cnt <= init_cnt + 1;
+          if init_cnt = 2 then
+            outv <= sync2;
+          end if;
+        else
         for i in 0 to 2 loop
           if sync2(i) /= outv(i) then
             if cnt(i) = FILT_CYCLES - 1 then
@@ -42,6 +52,7 @@ begin
             cnt(i) <= 0;
           end if;
         end loop;
+        end if;
       end if;
     end if;
   end process;

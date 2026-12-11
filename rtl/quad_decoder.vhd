@@ -20,6 +20,10 @@ architecture rtl of quad_decoder is
   signal pos_r    : signed(31 downto 0) := (others => '0');
   signal pulse_r  : std_logic := '0';
   signal sticky_r : std_logic := '0';
+  -- Init window after reset: prev_ab/z_prev are loaded from the inputs
+  -- without counting or flagging (covers enc_input_filter's seeding latency).
+  constant INIT_CLKS : natural := 4;
+  signal init_cnt : natural range 0 to INIT_CLKS := 0;
 begin
   process (clk)
     variable ab : std_logic_vector(1 downto 0);
@@ -31,6 +35,11 @@ begin
         pos_r    <= (others => '0');
         pulse_r  <= '0';
         sticky_r <= '0';
+        init_cnt <= 0;
+      elsif init_cnt < INIT_CLKS then
+        prev_ab  <= a & b;
+        z_prev   <= z;
+        init_cnt <= init_cnt + 1;
       else
         ab      := a & b;
         prev_ab <= ab;
