@@ -1,0 +1,176 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use ieee.math_real.all;
+
+-- Closed-loop test: servo_top drives motor_model (a real-valued DC motor with
+-- a 4000 counts/rev encoder) and reads its encoder back.
+--   pos_step : mode 11, pos_ref = 4000 from rest. The position must enter
+--              |pos - 4000| <= 4 within 1.0 s and stay there for 100 ms;
+--              overshoot <= 10 %.
+--   vel_track: mode 10, vel_ref = 512 (2 counts/sample = 5 rev/s). From
+--              200 ms to 300 ms after the step, |vel - 512| <= 26 (5 %) at
+--              every sample.
+--   no_error : enc_error stays '0' (it is sticky, so sampling catches any hit).
+entity tb_servo_closed_loop is
+end entity;
+
+architecture sim of tb_servo_closed_loop is
+  constant CLK_HZ   : positive := 100_000_000;
+  constant CLK_T    : time     := 1 sec / CLK_HZ;
+  constant FS_HZ    : positive := 10_000;
+  constant PWM_HZ   : positive := 20_000;
+  constant FILT     : positive := 8;
+  constant PWM_TOP  : positive := CLK_HZ / (2 * PWM_HZ);
+  constant DUTY_MAX : natural  := PWM_TOP * 95 / 100;
+  constant SAMPLE_T : time     := 1 sec / FS_HZ;
+
+  -- Gains (Q16.16, written as real factors). Tuned inner loop first.
+  constant KP_ACC : real := 0.2;
+  constant KI_ACC : real := 0.01;
+  constant KD_ACC : real := 0.0;
+  constant KP_VEL : real := 5.0;
+  constant KI_VEL : real := 0.0;
+  constant KD_VEL : real := 0.0;
+  constant KP_POS : real := 1.5;
+  constant KI_POS : real := 0.0;
+  constant KD_POS : real := 0.0;
+
+  function q16(x : real) return signed is
+  begin
+    return to_signed(integer(round(x * 65536.0)), 32);
+  end function;
+
+  constant POS_TARGET : integer := 4000;
+  constant POS_TOL    : integer := 4;
+  constant VEL_TARGET : integer := 2 * 256;
+  constant VEL_TOL    : integer := 26;
+
+  signal clk, rst     : std_logic := '0';
+  signal enc_a, enc_b : std_logic;
+  signal pwm, dir, enc_error : std_logic;
+  signal mode         : std_logic_vector(1 downto 0) := "00";
+  signal pos_ref, vel_ref, acc_ref : signed(31 downto 0) := (others => '0');
+  signal dbg_pos, dbg_vel, dbg_acc, dbg_duty : signed(31 downto 0);
+begin
+  clk <= not clk after CLK_T / 2;
+
+  dut : entity work.servo_top
+    generic map (CLK_HZ => CLK_HZ, FS_HZ => FS_HZ, PWM_HZ => PWM_HZ,
+                 FILT_CYCLES => FILT, DUTY_MAX => DUTY_MAX)
+    port map (
+      clk => clk, rst => rst,
+      enc_a => enc_a, enc_b => enc_b, enc_z => '0',
+      z_reset_en => '0', err_clr => '0',
+      mode => mode, pos_ref => pos_ref, vel_ref => vel_ref, acc_ref => acc_ref,
+      kp_pos => q16(KP_POS), ki_pos => q16(KI_POS), kd_pos => q16(KD_POS),
+      kp_vel => q16(KP_VEL), ki_vel => q16(KI_VEL), kd_vel => q16(KD_VEL),
+      kp_acc => q16(KP_ACC), ki_acc => q16(KI_ACC), kd_acc => q16(KD_ACC),
+      pwm => pwm, dir => dir, enc_error => enc_error,
+      dbg_pos => dbg_pos, dbg_vel => dbg_vel, dbg_acc => dbg_acc,
+      dbg_duty => dbg_duty);
+
+  motor : entity work.motor_model
+    generic map (CPR => 4000, MIN_EDGE_GAP => (FILT + 3) * CLK_T)
+    port map (pwm => pwm, dir => dir, enc_a => enc_a, enc_b => enc_b);
+
+  stim : process
+    variable fails : natural := 0;
+
+    procedure check(name : string; ok : boolean; msg : string) is
+    begin
+      if not ok then
+        report name & ": " & msg severity error;
+        fails := fails + 1;
+      end if;
+    end procedure;
+
+    variable enc_seen : boolean := false;
+
+    -- enc_error is sticky, so the first sample that sees it is reported once.
+    procedure check_enc(name : string) is
+    begin
+      if enc_error /= '0' and not enc_seen then
+        enc_seen := true;
+        check(name, false, "enc_error seen at " & time'image(now));
+      end if;
+    end procedure;
+
+    variable t0, band_start : time;
+    variable in_band, held  : boolean;
+    variable p, max_pos     : integer;
+    variable v, worst       : integer;
+  begin
+    rst <= '1';
+    wait for 1 us;
+    wait until rising_edge(clk);
+    rst <= '0';
+
+    ---------------------------------------------------------------- pos_step
+    pos_ref <= to_signed(POS_TARGET, 32);
+    mode    <= "11";
+    t0      := now;
+    in_band := false;
+    held    := false;
+    max_pos := 0;
+    loop
+      wait for SAMPLE_T;
+      check_enc("no_error");
+      p := to_integer(dbg_pos);
+      if p > max_pos then max_pos := p; end if;
+      if abs (p - POS_TARGET) <= POS_TOL then
+        if not in_band then
+          in_band    := true;
+          band_start := now;
+        end if;
+        if now - band_start >= 100 ms then
+          held := true;
+          exit;
+        end if;
+      else
+        in_band := false;
+      end if;
+      exit when now - t0 >= 1100 ms;
+    end loop;
+    if held then
+      report "pos_step: settled (entered band for good) after " &
+             integer'image((band_start - t0) / 1 us) & " us, overshoot " &
+             integer'image(max_pos - POS_TARGET) & " counts (" &
+             integer'image((max_pos - POS_TARGET) * 10000 / POS_TARGET) &
+             " hundredths of a percent)" severity note;
+    end if;
+    check("pos_step", held and band_start - t0 <= 1000 ms,
+          "did not settle within +-" & integer'image(POS_TOL) &
+          " for 100 ms by 1.0 s (last pos " & integer'image(p) & ")");
+    check("pos_step", (max_pos - POS_TARGET) * 10 <= POS_TARGET,
+          "overshoot " & integer'image(max_pos - POS_TARGET) & " counts > 10 %");
+
+    --------------------------------------------------------------- vel_track
+    mode <= "00";                       -- off: motor coasts to rest
+    wait for 50 ms;
+    check_enc("no_error");
+    vel_ref <= to_signed(VEL_TARGET, 32);
+    mode    <= "10";
+    wait for 200 ms;
+    worst := 0;
+    for i in 1 to 1000 loop             -- 200 ms .. 300 ms, every sample
+      wait for SAMPLE_T;
+      check_enc("no_error");
+      v := to_integer(dbg_vel);
+      if abs (v - VEL_TARGET) > worst then worst := abs (v - VEL_TARGET); end if;
+    end loop;
+    report "vel_track: worst |vel - 512| over 200..300 ms = " &
+           integer'image(worst) severity note;
+    check("vel_track", worst <= VEL_TOL,
+          "worst error " & integer'image(worst) & " > " & integer'image(VEL_TOL));
+
+    check_enc("no_error");
+    if fails = 0 then
+      report "tb_servo_closed_loop: all checks passed" severity note;
+    else
+      report "tb_servo_closed_loop: " & integer'image(fails) &
+             " check(s) failed" severity failure;
+    end if;
+    std.env.finish;
+  end process;
+end architecture;
