@@ -6,6 +6,8 @@ use work.servo_pkg.all;
 -- Sequential PID core: one shared Q16.16 multiplier, used for P, I and D in
 -- consecutive states. Holds no loop state between updates; the caller passes
 -- i_in / yprev_in and collects i_out / yprev_out (inputs sampled on start).
+-- Handshake: a start arriving while busy or in S_DONE is ignored. Issue the
+-- next start no earlier than one clock after done.
 entity pid_core is
   port (
     clk, rst, start : in  std_logic;

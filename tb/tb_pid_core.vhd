@@ -27,6 +27,7 @@ begin
   stim : process
     variable clocks : natural;
     variable seen   : boolean;
+    variable pulses : natural;
 
     -- all inputs back to zero, u_max large
     procedure clear is
@@ -120,12 +121,60 @@ begin
     wait until rising_edge(clk);
     check("neg_overflow", -1_000_000, 0, 0);
 
-    -- d_min: y - yprev saturates, D = -mul(kd, WORD_MAX) saturates to WORD_MIN+..., u = -u_max
+    -- d_sat: y - yprev saturates to +WORD_MAX, D = -WORD_MAX, u = -u_max
     clear; kd <= WORD_MAX; y <= WORD_MAX; yprev_in <= WORD_MIN; r <= WORD_MAX;
     wait until rising_edge(clk);
-    run(clocks, seen);
-    assert seen report "d_sat: done never asserted" severity error;
-    assert u = to_signed(-1_000_000, 32) report "d_sat: u /= -u_max" severity error;
+    check("d_sat", -1_000_000, 0, 2147483647);
+
+    -- d_negsat: prod = WORD_MIN, so D = -prod must saturate to WORD_MAX (a wrapping negate gives WORD_MIN)
+    clear; kd <= WORD_MAX; y <= WORD_MIN; yprev_in <= WORD_MAX;
+    wait until rising_edge(clk);
+    check("d_negsat", 1_000_000, 0, -2147483647 - 1);
+
+    -- sample_on_start: every input changes on the clock after start; result must be unchanged
+    -- e = 60: P = 120, I = 30 -> i_out = 37, D = -(40 - 30) = -10, ff = 5 -> u = 152
+    clear; kp <= to_signed(2 * ONE, 32); ki <= to_signed(ONE / 2, 32); kd <= to_signed(ONE, 32);
+    r <= to_signed(100, 32); y <= to_signed(40, 32); yprev_in <= to_signed(30, 32);
+    ff <= to_signed(5, 32); i_in <= to_signed(7, 32);
+    wait until rising_edge(clk);
+    start <= '1';
+    wait until rising_edge(clk);
+    start <= '0';
+    kp <= to_signed(-3 * ONE, 32); ki <= to_signed(9 * ONE, 32); kd <= to_signed(7 * ONE, 32);
+    r <= to_signed(-900, 32); y <= to_signed(800, 32); yprev_in <= to_signed(-50, 32);
+    ff <= to_signed(-77, 32); i_in <= to_signed(1234, 32); u_max <= 10;
+    pulses := 0;
+    for k in 1 to 20 loop
+      wait until rising_edge(clk);
+      if done = '1' then pulses := pulses + 1; end if;
+    end loop;
+    assert pulses = 1 report "sample_on_start: done pulse count /= 1" severity error;
+    assert u = to_signed(152, 32) report "sample_on_start: u = " & integer'image(to_integer(u)) severity error;
+    assert i_out = to_signed(37, 32) report "sample_on_start: i_out wrong" severity error;
+    assert yprev_out = to_signed(40, 32) report "sample_on_start: yprev_out wrong" severity error;
+
+    -- busy_start: a second start while busy is ignored (single done, same result)
+    clear; kp <= to_signed(2 * ONE, 32); ki <= to_signed(ONE / 2, 32); kd <= to_signed(ONE, 32);
+    r <= to_signed(100, 32); y <= to_signed(40, 32); yprev_in <= to_signed(30, 32);
+    ff <= to_signed(5, 32); i_in <= to_signed(7, 32);
+    wait until rising_edge(clk);
+    start <= '1';
+    wait until rising_edge(clk);
+    start <= '0';
+    wait until rising_edge(clk);
+    r <= to_signed(-900, 32); y <= to_signed(800, 32);  -- would change the result if resampled
+    start <= '1';  -- busy
+    wait until rising_edge(clk);
+    start <= '0';
+    pulses := 0;
+    for k in 1 to 30 loop
+      wait until rising_edge(clk);
+      if done = '1' then pulses := pulses + 1; end if;
+    end loop;
+    assert pulses = 1 report "busy_start: done pulse count /= 1" severity error;
+    assert u = to_signed(152, 32) report "busy_start: u = " & integer'image(to_integer(u)) severity error;
+    assert i_out = to_signed(37, 32) report "busy_start: i_out wrong" severity error;
+    assert yprev_out = to_signed(40, 32) report "busy_start: yprev_out wrong" severity error;
 
     -- latency: done within 10 clocks and a one-clock pulse
     clear; kp <= to_signed(ONE, 32); r <= to_signed(5, 32);
