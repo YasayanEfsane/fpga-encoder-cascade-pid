@@ -1,0 +1,62 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+-- x4 quadrature decoder. A leading B (00 -> 01 -> 11 -> 10) counts up.
+-- A double-bit change is an invalid transition: pos holds, err_pulse fires
+-- for one clock and err_sticky latches until err_clr.
+entity quad_decoder is
+  port (
+    clk, rst, a, b, z, z_reset_en, err_clr : in  std_logic;
+    pos        : out signed(31 downto 0);
+    err_pulse  : out std_logic;
+    err_sticky : out std_logic
+  );
+end entity;
+
+architecture rtl of quad_decoder is
+  signal prev_ab  : std_logic_vector(1 downto 0) := "00";
+  signal z_prev   : std_logic := '0';
+  signal pos_r    : signed(31 downto 0) := (others => '0');
+  signal pulse_r  : std_logic := '0';
+  signal sticky_r : std_logic := '0';
+begin
+  process (clk)
+    variable ab : std_logic_vector(1 downto 0);
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        prev_ab  <= "00";
+        z_prev   <= '0';
+        pos_r    <= (others => '0');
+        pulse_r  <= '0';
+        sticky_r <= '0';
+      else
+        ab      := a & b;
+        prev_ab <= ab;
+        z_prev  <= z;
+        pulse_r <= '0';
+        if err_clr = '1' then
+          sticky_r <= '0';
+        end if;
+
+        case prev_ab & ab is
+          when "0001" | "0111" | "1110" | "1000" => pos_r <= pos_r + 1;
+          when "0100" | "1101" | "1011" | "0010" => pos_r <= pos_r - 1;
+          when "0011" | "1100" | "0110" | "1001" =>
+            pulse_r  <= '1';
+            sticky_r <= '1';
+          when others => null;  -- no change
+        end case;
+
+        if z_reset_en = '1' and z = '1' and z_prev = '0' then
+          pos_r <= (others => '0');
+        end if;
+      end if;
+    end if;
+  end process;
+
+  pos        <= pos_r;
+  err_pulse  <= pulse_r;
+  err_sticky <= sticky_r;
+end architecture;
