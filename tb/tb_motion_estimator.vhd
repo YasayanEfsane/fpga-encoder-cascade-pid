@@ -16,6 +16,9 @@ architecture sim of tb_motion_estimator is
 
   -- default-generics tick generator, for the period check
   signal tick_def : std_logic;
+  signal rst_none : std_logic := '0';  -- never asserted: keeps the period check independent of do_reset
+  signal ticks_seen : natural := 0;
+  signal spacing_ok : boolean := false;
 begin
   clk <= not clk after CLK_T / 2;
 
@@ -25,7 +28,7 @@ begin
     port map (clk => clk, rst => rst, tick => tick);
 
   u_tick_def : entity work.sample_tick
-    port map (clk => clk, rst => rst, tick => tick_def);
+    port map (clk => clk, rst => rst_none, tick => tick_def);
 
   dut : entity work.motion_estimator
     port map (clk => clk, rst => rst, tick => tick, pos_in => pos_in,
@@ -36,10 +39,11 @@ begin
     variable t0 : time;
   begin
     wait until rising_edge(tick_def);
+    ticks_seen <= 1;
     t0 := now;
     wait until rising_edge(tick_def);
-    assert now - t0 = 10_000 * CLK_T
-      report "tick_period: spacing /= 10000 clocks" severity error;
+    ticks_seen <= 2;
+    spacing_ok <= (now - t0 = 10_000 * CLK_T);
     wait;
   end process;
 
@@ -86,6 +90,7 @@ begin
 
     -- reset mid-run
     do_reset;
+    assert pos = 0 report "reset: pos /= 0" severity error;
     assert vel = 0 report "reset: vel /= 0" severity error;
     assert acc = 0 report "reset: acc /= 0" severity error;
 
@@ -103,7 +108,7 @@ begin
       end if;
       vel_prev := vel;
     end loop;
-    assert abs(to_integer(acc) - 65536) <= 1311
+    assert abs(to_integer(acc) - 65536) <= 1310
       report "const_acc: acc not within 2% of 65536, got " & integer'image(to_integer(acc)) severity error;
 
     -- wrap: pos_in crosses 2**31
@@ -120,11 +125,14 @@ begin
 
     -- reset mid-run again, after motion
     do_reset;
+    assert pos = 0 report "reset2: pos /= 0" severity error;
     assert vel = 0 report "reset2: vel /= 0" severity error;
     assert acc = 0 report "reset2: acc /= 0" severity error;
 
-    -- tick_period needs two default ticks (20 000 clocks)
-    wait for 20_100 * CLK_T;
+    -- tick_period: two default ticks arrive at 10 000 and 20 000 clocks from start
+    wait for 30_000 * CLK_T;
+    assert ticks_seen = 2 report "tick_period: fewer than two ticks seen" severity error;
+    assert spacing_ok report "tick_period: spacing /= 10000 clocks" severity error;
 
     report "tb_motion_estimator done";
     std.env.finish;
