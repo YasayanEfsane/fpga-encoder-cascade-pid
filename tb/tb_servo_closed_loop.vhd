@@ -11,11 +11,18 @@ use ieee.math_real.all;
 --   vel_track: mode 10, vel_ref = 512 (2 counts/sample = 5 rev/s). From
 --              200 ms to 300 ms after the step, |vel - 512| <= 26 (5 %) at
 --              every sample.
+--   z_track  : continues vel_track with z_reset_en = '1' and the motor's index
+--              pulse (once per revolution) for 420 ms (>= 2 index pulses at
+--              5 rev/s). |vel - 512| <= 26 at every sample, |duty| < DUTY_MAX
+--              and |acc| <= Z_ACC_MAX (no estimator or saturation spike), and
+--              dbg_pos really restarts at the index (>= 2 wraps seen).
 --   no_error : enc_error stays '0' (it is sticky, so sampling catches any hit).
 --   truth    : independent of the decoder. At every dbg_pos update,
 --              |dbg_pos - true_cnt| <= 1 (true_cnt = the motor's emitted edge
 --              count); after pos_step the true shaft angle is within
 --              +-(4 + 1) counts of 4000; edges never closer than FILT+3 clocks.
+--              Once Z resets are enabled dbg_pos is index-referenced, so the
+--              comparison becomes modulo CPR.
 entity tb_servo_closed_loop is
 end entity;
 
@@ -49,9 +56,18 @@ architecture sim of tb_servo_closed_loop is
   constant POS_TOL    : integer := 4;
   constant VEL_TARGET : integer := 2 * 256;
   constant VEL_TOL    : integer := 26;
+  constant CPR        : positive := 4000;
+  -- z_track acceleration bound. One velocity quantum step (1/16 count/sample,
+  -- a_raw = 4096 in Q16.16) moves the IIR output by 4096 >> 4 = 256; steady
+  -- tracking at 512 shows about 1.6 such steps stacked (416 measured). 1024
+  -- allows four stacked steps. A Z reset leaking into the estimator jumps the
+  -- window difference by ~4000 counts and |acc| by ~10^6.
+  constant Z_ACC_MAX  : integer := 1024;
 
   signal clk, rst     : std_logic := '0';
-  signal enc_a, enc_b : std_logic;
+  signal enc_a, enc_b, enc_z : std_logic;
+  signal z_reset_en   : std_logic := '0';
+  signal z_ref        : boolean := false;  -- dbg_pos is index-referenced from now on
   signal pwm, dir, enc_error : std_logic;
   signal mode         : std_logic_vector(1 downto 0) := "00";
   signal pos_ref, vel_ref, acc_ref : signed(31 downto 0) := (others => '0');
@@ -71,8 +87,8 @@ begin
                  FILT_CYCLES => FILT, DUTY_MAX => DUTY_MAX)
     port map (
       clk => clk, rst => rst,
-      enc_a => enc_a, enc_b => enc_b, enc_z => '0',
-      z_reset_en => '0', err_clr => '0',
+      enc_a => enc_a, enc_b => enc_b, enc_z => enc_z,
+      z_reset_en => z_reset_en, err_clr => '0',
       mode => mode, pos_ref => pos_ref, vel_ref => vel_ref, acc_ref => acc_ref,
       kp_pos => q16(KP_POS), ki_pos => q16(KI_POS), kd_pos => q16(KD_POS),
       kp_vel => q16(KP_VEL), ki_vel => q16(KI_VEL), kd_vel => q16(KD_VEL),
@@ -82,8 +98,8 @@ begin
       dbg_duty => dbg_duty);
 
   motor : entity work.motor_model
-    generic map (CPR => 4000)
-    port map (pwm => pwm, dir => dir, enc_a => enc_a, enc_b => enc_b,
+    generic map (CPR => CPR)
+    port map (pwm => pwm, dir => dir, enc_a => enc_a, enc_b => enc_b, enc_z => enc_z,
               true_cnt => true_cnt, theta_cnt => theta_cnt, min_gap => min_gap);
 
   -- Decoded position vs. the motor's true edge count, compared every time
@@ -96,7 +112,12 @@ begin
     wait until rst = '0';
     loop
       wait on dbg_pos;
-      d := abs (to_integer(dbg_pos) - true_cnt);
+      if z_ref then
+        d := (to_integer(dbg_pos) - true_cnt) mod CPR;
+        if CPR - d < d then d := CPR - d; end if;
+      else
+        d := abs (to_integer(dbg_pos) - true_cnt);
+      end if;
       if d > truth_worst then truth_worst <= d; end if;
       truth_n <= truth_n + 1;
     end loop;
@@ -129,6 +150,7 @@ begin
     variable p, max_pos     : integer;
     variable v, worst       : integer;
     variable n_before       : natural;
+    variable worst_duty, worst_acc, wraps, p_prev : integer;
   begin
     rst <= '1';
     wait for 1 us;
@@ -214,6 +236,40 @@ begin
     check("vel_truth", truth_worst <= 1,
           "decoded position drifted from true_cnt by " & integer'image(truth_worst));
     check("vel_truth", truth_n - n_before >= 1000,
+          "only " & integer'image(truth_n - n_before) & " position updates compared");
+
+    ----------------------------------------------------------------- z_track
+    -- Still mode 10 at vel_ref = 512 (steady after vel_track). Enable Z resets.
+    z_ref      <= true;
+    z_reset_en <= '1';
+    n_before   := truth_n;
+    worst := 0; worst_duty := 0; worst_acc := 0; wraps := 0;
+    p_prev := to_integer(dbg_pos);
+    for i in 1 to 4200 loop             -- 420 ms, every sample
+      wait for SAMPLE_T;
+      check_enc("no_error");
+      v := to_integer(dbg_vel);
+      if abs (v - VEL_TARGET) > worst then worst := abs (v - VEL_TARGET); end if;
+      if abs (to_integer(dbg_duty)) > worst_duty then worst_duty := abs (to_integer(dbg_duty)); end if;
+      if abs (to_integer(dbg_acc)) > worst_acc then worst_acc := abs (to_integer(dbg_acc)); end if;
+      p := to_integer(dbg_pos);
+      if p < p_prev - CPR / 2 then wraps := wraps + 1; end if;
+      p_prev := p;
+    end loop;
+    report "z_track: " & integer'image(wraps) & " index resets; worst |vel - 512| = " &
+           integer'image(worst) & ", max |duty| = " & integer'image(worst_duty) &
+           ", max |acc| = " & integer'image(worst_acc) & "; worst |dbg_pos - true_cnt| mod CPR = " &
+           integer'image(truth_worst) severity note;
+    check("z_track", wraps >= 2, "only " & integer'image(wraps) & " index resets seen");
+    check("z_track", worst <= VEL_TOL,
+          "worst velocity error " & integer'image(worst) & " > " & integer'image(VEL_TOL));
+    check("z_track", worst_duty < DUTY_MAX,
+          "duty reached " & integer'image(worst_duty) & " (DUTY_MAX " & integer'image(DUTY_MAX) & ")");
+    check("z_track", worst_acc <= Z_ACC_MAX,
+          "|acc| reached " & integer'image(worst_acc) & " > " & integer'image(Z_ACC_MAX));
+    check("z_truth", truth_worst <= 1,
+          "decoded position drifted from true_cnt (mod CPR) by " & integer'image(truth_worst));
+    check("z_truth", truth_n - n_before >= 4000,
           "only " & integer'image(truth_n - n_before) & " position updates compared");
 
     -- encoder edge spacing vs. what enc_input_filter accepts

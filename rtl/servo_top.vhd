@@ -8,6 +8,9 @@ use ieee.numeric_std.all;
 -- Units: pos counts (int32), vel Q24.8 counts/sample, acc Q16.16
 -- counts/sample^2, duty in PWM counts (full scale CLK_HZ/(2*PWM_HZ)),
 -- gains Q16.16. enc_error is the decoder's sticky flag (cleared by err_clr).
+-- dbg_pos (and the position loop) use the Z-referenced count; velocity and
+-- acceleration are estimated from the decoder's free-running count, so Z
+-- resets (z_reset_en = '1') never disturb them.
 entity servo_top is
   generic (
     CLK_HZ        : positive := 100_000_000;
@@ -36,7 +39,7 @@ end entity;
 
 architecture rtl of servo_top is
   signal a_f, b_f, z_f      : std_logic;
-  signal cnt                : signed(31 downto 0);
+  signal cnt, cnt_raw       : signed(31 downto 0);
   signal tick, est_valid    : std_logic;
   signal pos, vel, acc      : signed(31 downto 0);
   signal duty               : signed(31 downto 0);
@@ -49,7 +52,7 @@ begin
   dec : entity work.quad_decoder
     port map (clk => clk, rst => rst, a => a_f, b => b_f, z => z_f,
               z_reset_en => z_reset_en, err_clr => err_clr,
-              pos => cnt, err_pulse => open, err_sticky => enc_error);
+              pos => cnt, pos_raw => cnt_raw, err_pulse => open, err_sticky => enc_error);
 
   tck : entity work.sample_tick
     generic map (CLK_HZ => CLK_HZ, FS_HZ => FS_HZ)
@@ -57,7 +60,7 @@ begin
 
   est : entity work.motion_estimator
     generic map (VEL_AVG_LOG2 => VEL_AVG_LOG2, ACC_LPF_SHIFT => ACC_LPF_SHIFT)
-    port map (clk => clk, rst => rst, tick => tick, pos_in => cnt,
+    port map (clk => clk, rst => rst, tick => tick, pos_in => cnt, pos_raw_in => cnt_raw,
               pos => pos, vel => vel, acc => acc, valid => est_valid);
 
   ctrl : entity work.cascade_controller

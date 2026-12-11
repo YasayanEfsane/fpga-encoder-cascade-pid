@@ -11,6 +11,7 @@ architecture sim of tb_motion_estimator is
   signal clk, rst : std_logic := '0';
   signal tick     : std_logic;
   signal pos_in   : signed(31 downto 0) := (others => '0');
+  signal pos_raw_in : signed(31 downto 0) := (others => '0');
   signal pos, vel, acc : signed(31 downto 0);
   signal valid    : std_logic;
 
@@ -36,7 +37,7 @@ begin
     port map (clk => clk, rst => rst_none, tick => tick_def);
 
   dut : entity work.motion_estimator
-    port map (clk => clk, rst => rst, tick => tick, pos_in => pos_in,
+    port map (clk => clk, rst => rst, tick => tick, pos_in => pos_in, pos_raw_in => pos_raw_in,
               pos => pos, vel => vel, acc => acc, valid => valid);
 
   -- tick_period: successive default ticks are exactly 10 000 clocks apart
@@ -88,13 +89,26 @@ begin
     variable inc     : signed(31 downto 0);
     variable vel_prev : signed(31 downto 0);
 
-    -- present the next pos_in sample, wait for the estimator to publish it
+    -- present the next sample (pos_in = pos_raw_in, as with no Z reset), wait
+    -- for the estimator to publish it
     procedure step(next_pos : signed(31 downto 0)) is
     begin
       pos_in <= next_pos;
+      pos_raw_in <= next_pos;
       wait until rising_edge(valid);
       wait for 1 ns;
     end procedure;
+
+    -- present different Z-referenced and raw samples
+    procedure step2(next_pos, next_raw : signed(31 downto 0)) is
+    begin
+      pos_in <= next_pos;
+      pos_raw_in <= next_raw;
+      wait until rising_edge(valid);
+      wait for 1 ns;
+    end procedure;
+    variable q        : signed(31 downto 0);
+    variable acc_prev : signed(31 downto 0);
 
     procedure do_reset is
     begin
@@ -104,6 +118,7 @@ begin
       wait until rising_edge(clk);
       rst <= '0';
       pos_in <= (others => '0');
+      pos_raw_in <= (others => '0');
       wait for 1 ns;
     end procedure;
   begin
@@ -158,6 +173,28 @@ begin
       end if;
     end loop;
     assert p < 0 report "wrap: test did not cross the wrap" severity error;
+
+    -- z_step: pos_raw_in keeps a constant slope of 3 while pos_in jumps to 0 (a Z
+    -- reset) and then follows at the same slope. pos follows pos_in; vel stays
+    -- exactly 768 and acc does not move.
+    do_reset;
+    p := (others => '0');
+    for k in 1 to 300 loop          -- settle: vel = 768, acc decayed
+      p := p + 3;
+      step(p);
+    end loop;
+    acc_prev := acc;
+    q := to_signed(1234, 32);       -- pos_in before the jump: unrelated to p
+    for k in 1 to 40 loop
+      p := p + 3;
+      if k = 10 then q := (others => '0'); else q := q + 3; end if;
+      step2(q, p);
+      assert pos = q report "z_step: pos /= pos_in at tick " & integer'image(k) severity error;
+      assert vel = to_signed(768, 32)
+        report "z_step: vel = " & integer'image(to_integer(vel)) & " at tick " & integer'image(k) severity error;
+      assert acc = acc_prev
+        report "z_step: acc moved to " & integer'image(to_integer(acc)) & " at tick " & integer'image(k) severity error;
+    end loop;
 
     -- reset mid-run again, after motion
     do_reset;

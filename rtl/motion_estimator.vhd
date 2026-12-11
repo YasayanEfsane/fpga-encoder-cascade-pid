@@ -6,9 +6,12 @@ use work.servo_pkg.all;
 -- Velocity (Q24.8 counts/sample) and acceleration (Q16.16 counts/sample^2)
 -- from position samples. Velocity is the position change over N = 2^VEL_AVG_LOG2
 -- samples divided by N; acceleration is a low-passed velocity difference.
+-- Velocity and acceleration are differenced from pos_raw_in (the decoder's
+-- free-running count, never reset by Z); the pos output latches pos_in (the
+-- Z-referenced count). A Z reset therefore moves pos but not vel/acc.
 --
 -- Three registered stages, started by tick:
---   1 (tick)  d = pos_in - pos_in[k-N] (modular), vel_new = sat(d * 256 / N)
+--   1 (tick)  d = pos_raw_in - pos_raw_in[k-N] (modular), vel_new = sat(d * 256 / N)
 --   2         a_q16 = sat((vel_new - vel) << 8)
 --   3         acc = sat(acc + (a_q16 - acc) >> ACC_LPF_SHIFT);
 --             pos, vel, acc published together and valid pulses
@@ -21,7 +24,8 @@ entity motion_estimator is
   );
   port (
     clk, rst, tick : in  std_logic;
-    pos_in         : in  signed(31 downto 0);
+    pos_in         : in  signed(31 downto 0);   -- Z-referenced, published as pos
+    pos_raw_in     : in  signed(31 downto 0);   -- free-running, for vel/acc
     pos, vel, acc  : out signed(31 downto 0);
     valid          : out std_logic
   );
@@ -67,10 +71,10 @@ begin
 
         -- stage 1
         if tick = '1' then
-          d := pos_in - hist(N - 1);  -- modular: position wraps, differences stay valid
+          d := pos_raw_in - hist(N - 1);  -- modular: position wraps, differences stay valid
           vel_1 <= sat32(shift_right(shift_left(resize(d, 40), 8), VEL_AVG_LOG2));
           pos_1 <= pos_in;
-          hist  <= pos_in & hist(0 to N - 2);
+          hist  <= pos_raw_in & hist(0 to N - 2);
         end if;
 
         -- stage 2 (vel_r is still the previously published velocity)

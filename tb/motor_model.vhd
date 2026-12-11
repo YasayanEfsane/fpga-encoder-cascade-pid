@@ -10,7 +10,8 @@ use ieee.math_real.all;
 --   theta = integral of w
 -- and emits one quadrature edge each time theta crosses a 2*pi/CPR boundary
 -- (AB sequence 00 -> 01 -> 11 -> 10 for positive rotation, i.e. counting up
--- in quad_decoder). The pwm average is exact: high time is measured from the
+-- in quad_decoder), plus an index pulse enc_z = '1' during the one quadrature
+-- state per revolution where true_cnt mod CPR = 0. The pwm average is exact: high time is measured from the
 -- pwm/dir events, not sampled. More than one boundary in one step fails the
 -- run. Edges fall on step boundaries, so edge spacing is a multiple of DT.
 -- Ground truth for the testbench:
@@ -33,6 +34,7 @@ entity motor_model is
   port (
     pwm, dir     : in  std_logic;
     enc_a, enc_b : out std_logic;
+    enc_z        : out std_logic;
     true_cnt     : out integer;
     theta_cnt    : out real;
     min_gap      : out time
@@ -67,6 +69,7 @@ begin
   begin
     enc_a     <= '0';
     enc_b     <= '0';
+    enc_z     <= '1';     -- true_cnt = 0 is an index state
     true_cnt  <= 0;
     theta_cnt <= 0.0;
     min_gap   <= time'high;
@@ -108,6 +111,7 @@ begin
           when 2      => enc_a <= '1'; enc_b <= '1';
           when others => enc_a <= '1'; enc_b <= '0';
         end case;
+        if cnt mod CPR = 0 then enc_z <= '1'; else enc_z <= '0'; end if;
       end if;
     end loop;
   end process;
