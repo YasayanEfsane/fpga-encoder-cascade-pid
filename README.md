@@ -11,7 +11,7 @@ Reference scenario: 12 V brushed DC motor, 1000 PPR encoder decoded ×4
 
 > **Synthesized and implemented** with Vivado 2026.2 (free BASIC license) for an
 > Artix-7 `xc7a35tcpg236-1` (Basys 3 chip), out of context, at 100 MHz: timing is
-> met with +0.150 ns setup slack. See [Vivado synthesis and timing](#vivado-synthesis-and-timing).
+> met with +0.353 ns setup slack. See [Vivado synthesis and timing](#vivado-synthesis-and-timing).
 
 ## Architecture
 
@@ -159,8 +159,8 @@ takes `pos_in` and `pos_raw_in`, and `pid_core` has the `wrap` input.
 | Path | Latency | Test bound |
 |------|---------|------------|
 | `sample_tick` → estimator `valid` (pos, vel, acc updated together) | 3 clocks | ≤ 4 clocks (`tb_motion_estimator`) |
-| `pid_core` start → `done` | 8 clocks after the start clock (the testbench counts 9) | ≤ 16 clocks (`tb_pid_core`) |
-| `cascade_controller` start → `ctrl_valid`, mode 11 | 31 clocks measured (3 × (8 + 3) at most) | ≤ 64 clocks (`tb_cascade_controller`) |
+| `pid_core` start → `done` | 9 clocks after the start clock (the testbench counts 10) | ≤ 16 clocks (`tb_pid_core`) |
+| `cascade_controller` start → `ctrl_valid`, mode 11 | 34 clocks measured (3 × (9 + 3) at most) | ≤ 64 clocks (`tb_cascade_controller`) |
 | `duty` → PWM | applied at the next PWM period boundary (≤ 50 µs) | `tb_pwm_gen` |
 
 All of this is a few tens of clocks against a 10 000-clock sample period, so
@@ -257,19 +257,28 @@ Results on `xc7a35tcpg236-1`, speed grade -1, after routing:
 
 | Resource / metric | Used | Available | % |
 |---|---:|---:|---:|
-| Slice LUTs | 1852 | 20800 | 8.9 |
-| Slice registers | 1453 | 41600 | 3.5 |
+| Slice LUTs | 1815 | 20800 | 8.7 |
+| Slice registers | 1532 | 41600 | 3.7 |
 | DSP48E1 | 4 | 90 | 4.4 |
 | Block RAM | 0 | 50 | 0 |
-| Setup slack (WNS) | +0.150 ns | | timing met |
-| Hold slack (WHS) | +0.096 ns | | timing met |
+| Setup slack (WNS) | +0.353 ns | | timing met |
+| Hold slack (WHS) | +0.052 ns | | timing met |
 
 - **One multiplier:** the 4 DSP48E1 blocks form the single shared 32×32 multiplier in
   `pid_core`. Vivado folds the product register into the DSPs' internal `PREG`, which
   is why the log reports bits of `prod_r` as removed.
-- **Critical path:** `pid_core`, from `umax_r` to `u` (the final output clamp), 12
-  logic levels (8 CARRY4). It has only 0.15 ns of margin, so a slower speed grade or a
-  wider datapath would need one more pipeline stage there.
+- **Clock model:** `vivado/timing.xdc` sets `HD.CLK_SRC` so the out-of-context run
+  models a real global clock buffer (insertion delay and skew). Without it Vivado
+  assumes an ideal clock and reports optimistic slack; the first run showed +0.150 ns
+  that way, which became -0.812 ns once the clock was modelled.
+- **Critical path:** `pid_core`, from the DSP product register to `dm_r` (the Q16.16
+  round and saturate of the derivative product), 19 logic levels (16 CARRY4). The
+  former worst path, the final output clamp, was split into two pipeline states
+  (`S_SUM3`, `S_SUM4`), adding one clock to `pid_core`.
+- **Remaining warnings** are expected for an out-of-context build: missing
+  `HD.PARTPIN_LOCS` on I/O ports (no pins are placed), DRC 23-814 (connectivity DRCs
+  skipped) and Synth 8-3332 on `prod_r` (product bits 0-14 never affect the rounded
+  result, and the rest are absorbed into the DSPs' internal registers).
 - The design is also not proven at other clock rates or on other parts; rerun the
   script with `-Part` to check.
 
