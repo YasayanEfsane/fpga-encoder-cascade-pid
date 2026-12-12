@@ -3,3 +3,7 @@ sim/work/
 *.cf
 *.o
 .superpowers/
+vivado/build/
+.Xil/
+vivado*.log
+vivado*.jou

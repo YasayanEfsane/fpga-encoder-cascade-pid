@@ -9,12 +9,9 @@ testbench closes the loop against a real-valued DC motor model.
 Reference scenario: 12 V brushed DC motor, 1000 PPR encoder decoded ×4
 (4000 counts/rev), 100 MHz clock, 10 kHz control rate, 20 kHz PWM.
 
-> **Not synthesized.** No synthesis tool was available, so timing at 100 MHz
-> is unverified. The datapath is pipelined so that a register-to-register
-> path holds the one 32×32 multiplier, or one adder followed by its
-> saturation/clamp compare (the estimator's IIR update is the longest, at two
-> chained 34-bit adds). Only a real synthesis and timing run can confirm the
-> clock rate or the resource use.
+> **Synthesized and implemented** with Vivado 2026.2 (free BASIC license) for an
+> Artix-7 `xc7a35tcpg236-1` (Basys 3 chip), out of context, at 100 MHz: timing is
+> met with +0.150 ns setup slack. See [Vivado synthesis and timing](#vivado-synthesis-and-timing).
 
 ## Architecture
 
@@ -216,6 +213,43 @@ format to signed decimal, or use *Analog → Step* for a plot), `pwm`, `dir`,
 for the earlier 0.55 s run and grows with simulated time, so expect about
 2 GB now) because every clock is recorded; the unit testbench waveforms are
 small.
+
+## Vivado synthesis and timing
+
+No board is needed: the design is synthesized, placed and routed **out of context**
+(no pin assignment), because `servo_top` exposes about 600 I/O bits (references,
+gains, debug buses), more than any package has pins. Only the clock is constrained
+(`vivado/timing.xdc`, 10 ns).
+
+```powershell
+.\vivado\run_vivado.ps1                        # default part xc7a35tcpg236-1
+.\vivado\run_vivado.ps1 -Part xc7a100tcsg324-1  # any other installed part
+```
+
+The wrapper copies `rtl/` and `vivado/` to `%TEMP%\servo_vivado` before running
+`vivado/build.tcl`, because Vivado 2026.2 crashes (Windows error 0xC0000374) when
+the project path contains non-ASCII characters such as the "ü" in "Masaüstü". Reports
+are copied back to `vivado/build/` (git-ignored).
+
+Results on `xc7a35tcpg236-1`, speed grade -1, after routing:
+
+| Resource / metric | Used | Available | % |
+|---|---:|---:|---:|
+| Slice LUTs | 1852 | 20800 | 8.9 |
+| Slice registers | 1453 | 41600 | 3.5 |
+| DSP48E1 | 4 | 90 | 4.4 |
+| Block RAM | 0 | 50 | 0 |
+| Setup slack (WNS) | +0.150 ns | | timing met |
+| Hold slack (WHS) | +0.096 ns | | timing met |
+
+- **One multiplier:** the 4 DSP48E1 blocks form the single shared 32×32 multiplier in
+  `pid_core`. Vivado folds the product register into the DSPs' internal `PREG`, which
+  is why the log reports bits of `prod_r` as removed.
+- **Critical path:** `pid_core`, from `umax_r` to `u` (the final output clamp), 12
+  logic levels (8 CARRY4). It has only 0.15 ns of margin, so a slower speed grade or a
+  wider datapath would need one more pipeline stage there.
+- The design is also not proven at other clock rates or on other parts; rerun the
+  script with `-Part` to check.
 
 ## Unit testbenches
 
