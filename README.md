@@ -231,6 +231,28 @@ The wrapper copies `rtl/` and `vivado/` to `%TEMP%\servo_vivado` before running
 the project path contains non-ASCII characters such as the "ü" in "Masaüstü". Reports
 are copied back to `vivado/build/` (git-ignored).
 
+### Opening the design in the Vivado GUI
+
+`vivado/create_project.tcl` builds a normal Vivado project, `vivado/proj/servo.xpr`
+(git-ignored), that references `rtl/`, `tb/` and `vivado/timing.xdc` in place, with no
+copies. It must be run through the ASCII junction `C:\FPGA`, which points at this
+folder. The junction is created once:
+
+```powershell
+New-Item -ItemType Junction -Path C:\FPGA -Target "$env:USERPROFILE\OneDrive\Masaüstü\FPGA"
+```
+
+Then create the project; add `-tclargs run` to also run synthesis and implementation:
+
+```powershell
+cd C:\FPGA
+& 'C:\AMDDesignTools\2026.2\Vivado\bin\vivado.bat' -mode batch -nojournal -nolog -source vivado/create_project.tcl -tclargs run
+```
+
+In Vivado use **Open Project** and pick `C:\FPGA\vivado\proj\servo.xpr`. Always open it
+through `C:\FPGA`, never through the "Masaüstü" path. Synthesis runs out of context,
+and the simulation top is `tb_servo_closed_loop` (Vivado simulator).
+
 Results on `xc7a35tcpg236-1`, speed grade -1, after routing:
 
 | Resource / metric | Used | Available | % |

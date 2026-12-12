@@ -7,3 +7,5 @@ vivado/build/
 .Xil/
 vivado*.log
 vivado*.jou
+vivado/proj/
+vivado_featurestore.json
