@@ -1,4 +1,7 @@
 sim/work/
+sim/*.csv
+# run_sensitivity.ps1 output; the .txt notes hold absolute local paths
+sim/sens/
 *.ghw
 *.cf
 *.o
@@ -9,3 +12,8 @@ vivado*.log
 vivado*.jou
 vivado/proj/
 vivado_featurestore.json
+docs/report/node_modules/
+docs/report/render/
+__pycache__/
+# Word's lock files for open documents
+~$*
