@@ -11,7 +11,10 @@ Reference scenario: 12 V brushed DC motor, 1000 PPR encoder decoded ×4
 
 > **Synthesized and implemented** with Vivado 2026.2 (free BASIC license) for an
 > Artix-7 `xc7a35tcpg236-1` (Basys 3 chip), out of context, at 100 MHz: timing is
-> met with +0.353 ns setup slack. See [Vivado synthesis and timing](#vivado-synthesis-and-timing).
+> met with +0.584 ns setup slack. See [Vivado synthesis and timing](#vivado-synthesis-and-timing).
+>
+> **Report material** (figures, a screenshot guide with captions and the numbers to
+> quote): [docs/report/README.md](docs/report/README.md).
 
 ## Architecture
 
@@ -37,9 +40,10 @@ Reference scenario: 12 V brushed DC motor, 1000 PPR encoder decoded ×4
 | `rtl/pid_core.vhd` | pipelined sequential PID, one multiplier, derivative on measurement, anti-windup, optional modular error |
 | `rtl/cascade_controller.vhd` | position → velocity → acceleration cascade with feed-forward |
 | `rtl/pwm_gen.vhd` | center-aligned PWM + DIR, pulse centred on the counter top, duty latched at the period boundary |
-| `rtl/servo_top.vhd` | top level that wires all of the above; checks `DUTY_MAX ≤ PWM_TOP` |
+| `rtl/servo_top.vhd` | top level that wires all of the above; checks `DUTY_MAX ≤ PWM_TOP − 2` |
 | `tb/motor_model.vhd` | simulation-only DC motor + encoder with index pulse (`real`) |
 | `tb/tb_*.vhd` | self-checking testbenches |
+| `tb/demo_encoder.vhd`, `tb/demo_pwm.vhd` | short waveform demos for screenshots (not self-checking) |
 
 ## Units and fixed-point formats
 
@@ -51,7 +55,7 @@ All datapath words are `signed(31 downto 0)`. "sample" means one control period
 | position (`pos_ref`, `dbg_pos`) | int32 | counts (4000 / rev) | 4000 = 1 rev |
 | velocity (`vel_ref`, `dbg_vel`) | Q24.8 | counts / sample | 512 = 2 counts/sample = 5 rev/s |
 | acceleration (`acc_ref`, `dbg_acc`) | Q16.16 | counts / sample² | 65536 = 1 count/sample² |
-| duty (`dbg_duty`) | integer | PWM counts, full scale `PWM_TOP = CLK_HZ/(2·PWM_HZ)` | 2500 = 100 % at 100 MHz |
+| duty (`dbg_duty`) | integer | PWM counts, full scale `PWM_TOP = CLK_HZ/(2·PWM_HZ)` | 2500 = 100 % at 100 MHz (`pwm_gen` limits the pulse to 2498) |
 | gains (`kp_*`, `ki_*`, `kd_*`) | Q16.16 | output-unit per input-unit | 65536 = 1.0 |
 
 A gain multiplies as `K·e = (K * e + 2^15) >> 16` (64-bit product, round half
@@ -97,12 +101,11 @@ Example: `vel = 512` → 2 counts/sample · 10 000 = 20 000 counts/s = 5 rev/s.
 | `DUTY_MAX` | 2375 | duty limit (95 % of `PWM_TOP` at 100 MHz) |
 
 **`DUTY_MAX` does not follow the clocks.** It must satisfy
-`DUTY_MAX ≤ PWM_TOP = CLK_HZ/(2·PWM_HZ)`; `servo_top` fails elaboration
-(assertion, severity failure) otherwise. Whenever `CLK_HZ` or `PWM_HZ`
-change, set `DUTY_MAX` to about 95 % of the new `PWM_TOP` (for example 1187
-for `PWM_HZ` = 40 kHz at 100 MHz). Keeping it below `PWM_TOP` also keeps the
-PWM low at the period boundary, which is what makes DIR changes safe (see
-below).
+`DUTY_MAX ≤ PWM_TOP − 2` (`PWM_TOP = CLK_HZ/(2·PWM_HZ)`), the largest pulse
+`pwm_gen` produces; `servo_top` fails elaboration (assertion, severity
+failure) otherwise. Whenever `CLK_HZ` or `PWM_HZ` change, set `DUTY_MAX` to
+about 95 % of the new `PWM_TOP` (for example 1187 for `PWM_HZ` = 40 kHz at
+100 MHz).
 
 `sample_tick` requires `CLK_HZ ≥ FS_HZ` (failure otherwise) and warns when
 `CLK_HZ` is not a multiple of `FS_HZ` (the real rate is then
@@ -149,10 +152,10 @@ takes `pos_in` and `pos_raw_in`, and `pid_core` has the `wrap` input.
 - **PWM/DIR.** `pwm_gen` is center-aligned with the pulse centred on the
   counter top (`pwm = '1'` while `cnt ≥ PWM_TOP − |duty|`). The period is
   exactly `2·PWM_TOP` clocks and the high time exactly `2·|duty|` clocks.
-  `|duty|` and DIR are latched on the last clock of a period, where the PWM
-  is low for every `|duty| < PWM_TOP`, so DIR never changes while the bridge
-  is driven. (`|duty| = PWM_TOP` would keep the PWM high all period; the
-  assertion allows `DUTY_MAX = PWM_TOP`, so keep the 95 % rule.)
+  `|duty|` and DIR are latched on the last clock of a period. `pwm_gen` limits
+  `|duty|` to `PWM_TOP − 2` (a 99.92 % pulse at most), so the PWM is already
+  low for one clock when DIR changes and stays low for at least two more: DIR
+  never changes while the bridge is driven, even at full-scale duty.
 
 ## Latency
 
@@ -160,7 +163,7 @@ takes `pos_in` and `pos_raw_in`, and `pid_core` has the `wrap` input.
 |------|---------|------------|
 | `sample_tick` → estimator `valid` (pos, vel, acc updated together) | 3 clocks | ≤ 4 clocks (`tb_motion_estimator`) |
 | `pid_core` start → `done` | 9 clocks after the start clock (the testbench counts 10) | ≤ 16 clocks (`tb_pid_core`) |
-| `cascade_controller` start → `ctrl_valid`, mode 11 | 34 clocks measured (3 × (9 + 3) at most) | ≤ 64 clocks (`tb_cascade_controller`) |
+| `cascade_controller` start → `ctrl_valid`, mode 11 | 33 clocks after the start clock: 3 loops × 11 (the testbench counts 34) | ≤ 64 clocks (`tb_cascade_controller`) |
 | `duty` → PWM | applied at the next PWM period boundary (≤ 50 µs) | `tb_pwm_gen` |
 
 All of this is a few tens of clocks against a 10 000-clock sample period, so
@@ -190,15 +193,31 @@ Requirements: [GHDL](https://github.com/ghdl/ghdl) (mcode or LLVM build) on
 .\sim\run_all.ps1                              # analyze everything, run every tb_*
 .\sim\run_all.ps1 -Only tb_servo_closed_loop   # one testbench
 .\sim\run_all.ps1 -Only tb_servo_closed_loop -Wave   # also dump sim\tb_servo_closed_loop.ghw
+.\sim\run_all.ps1 -Only tb_servo_closed_loop -Generic LOG_FILE=sim/closed_loop.csv   # set generics
 ```
 
 Each testbench prints `PASS <name>` or `FAIL <name>`; the script exits with 0
 only when all of them pass. The library (`sim/work`) is rebuilt on every run.
+`-Generic NAME=VALUE` (repeatable, comma-separated) overrides top-level
+generics of the testbench named by `-Only`, which it requires; paths are
+relative to the repository root.
 
 Runtime on the development machine (GHDL mcode): the full suite takes about
-82 s, almost all of it in `tb_servo_closed_loop` (1.0 s of simulated
+110 s, almost all of it in `tb_servo_closed_loop` (1.0 s of simulated
 time at 100 MHz). `-Wave` roughly doubles the closed-loop run time (it was
 about 80 s for the earlier 0.55 s run).
+
+`tb_servo_closed_loop` has a `LOG_FILE` generic. When it is set, the testbench
+writes one CSV row per control sample: time, mode, references, `dbg_*` outputs
+and the true shaft angle. `docs/report/make_figures.ps1` simulates with it and
+plots the log into the report figures.
+
+Its `*_PCT` generics (percent of the nominal value, default 100) change the
+motor model and the acceleration loop's gains for sensitivity runs: `J_PCT`,
+`B_PCT`, `KM_PCT` (K_t and K_e together), `R_PCT`, `VSUP_PCT`, `KPACC_PCT` and
+`KIACC_PCT`. `.\sim\run_sensitivity.ps1` runs ten such cases in parallel (about
+3 minutes) and writes their logs and notes to `sim/sens/`;
+`docs/report/make_sensitivity.py` plots them.
 
 ### Viewing waveforms
 
@@ -217,8 +236,9 @@ small.
 ## Vivado synthesis and timing
 
 No board is needed: the design is synthesized, placed and routed **out of context**
-(no pin assignment), because `servo_top` exposes about 600 I/O bits (references,
-gains, debug buses), more than any package has pins. Only the clock is constrained
+(no pin assignment), because `servo_top` exposes 524 I/O bits (references,
+gains, debug buses), far more than the 106 user I/O pins of the xc7a35t's CPG236
+package. Only the clock is constrained
 (`vivado/timing.xdc`, 10 ns).
 
 ```powershell
@@ -229,40 +249,53 @@ gains, debug buses), more than any package has pins. Only the clock is constrain
 The wrapper copies `rtl/` and `vivado/` to `%TEMP%\servo_vivado` before running
 `vivado/build.tcl`, because Vivado 2026.2 crashes (Windows error 0xC0000374) when
 the project path contains non-ASCII characters such as the "ü" in "Masaüstü". Reports
-are copied back to `vivado/build/` (git-ignored).
+are copied back to `vivado/build/` (git-ignored): utilization (flat and hierarchical),
+timing summary, the five worst paths, power, DRC and methodology.
 
 ### Opening the design in the Vivado GUI
 
-`vivado/create_project.tcl` builds a normal Vivado project, `vivado/proj/servo.xpr`
-(git-ignored), that references `rtl/`, `tb/` and `vivado/timing.xdc` in place, with no
-copies. It must be run through the ASCII junction `C:\FPGA`, which points at this
-folder. The junction is created once:
+`vivado/create_project.ps1` builds a normal Vivado project, `vivado/proj/servo.xpr`
+(git-ignored), that references `rtl/`, `tb/`, `vivado/timing.xdc` and the waveform
+views in place, with no copies, then runs synthesis and implementation. Close Vivado
+first; the script takes a few minutes:
 
 ```powershell
-New-Item -ItemType Junction -Path C:\FPGA -Target "$env:USERPROFILE\OneDrive\Masaüstü\FPGA"
+.\vivado\create_project.ps1            # add -NoRun to skip synthesis and implementation
 ```
 
-Then create the project; add `-tclargs run` to also run synthesis and implementation:
+Vivado cannot work in the "Masaüstü" path, so the script runs it through
+`C:\FPGA`, an ASCII-only junction to this folder, and creates the junction if it is
+missing. It runs `vivado/create_project.tcl`, which can also be run by hand from
+`C:\FPGA` (see its header).
 
-```powershell
-cd C:\FPGA
-& 'C:\AMDDesignTools\2026.2\Vivado\bin\vivado.bat' -mode batch -nojournal -nolog -source vivado/create_project.tcl -tclargs run
-```
+In Vivado use **File › Open Project** and pick `C:\FPGA\vivado\proj\servo.xpr`. Always
+open it through `C:\FPGA`, never through the "Masaüstü" path. Synthesis runs out of
+context. The project has three simulation sets for the Vivado simulator. Each one
+opens a saved waveform view (`vivado/waves/*.wcfg`) and runs to the end:
 
-In Vivado use **Open Project** and pick `C:\FPGA\vivado\proj\servo.xpr`. Always open it
-through `C:\FPGA`, never through the "Masaüstü" path. Synthesis runs out of context,
-and the simulation top is `tb_servo_closed_loop` (Vivado simulator).
+| Set | Top | Shows |
+|---|---|---|
+| `sim_1` (active) | `tb_servo_closed_loop` | the self-checking closed-loop test, 1 s simulated (about 3 min) |
+| `sim_encoder` | `demo_encoder` | encoder filter and ×4 decoder: counting, glitch, index, invalid transition |
+| `sim_pwm` | `demo_pwm` | center-aligned PWM + DIR across duty changes and a reversal |
+
+To run one, right-click it under **Simulation Sources** › **Make Active**, then
+**Run Simulation › Run Behavioral Simulation**. The views are generated from
+`vivado/waves/views.tcl`; `vivado/waves/make_wcfg.ps1` regenerates them after a change.
+The closed-loop test passes in the Vivado simulator with exactly the same results as
+in GHDL.
 
 Results on `xc7a35tcpg236-1`, speed grade -1, after routing:
 
 | Resource / metric | Used | Available | % |
 |---|---:|---:|---:|
-| Slice LUTs | 1815 | 20800 | 8.7 |
+| Slice LUTs | 1813 | 20800 | 8.7 |
 | Slice registers | 1532 | 41600 | 3.7 |
 | DSP48E1 | 4 | 90 | 4.4 |
 | Block RAM | 0 | 50 | 0 |
-| Setup slack (WNS) | +0.353 ns | | timing met |
-| Hold slack (WHS) | +0.052 ns | | timing met |
+| Setup slack (WNS) | +0.584 ns | | timing met |
+| Hold slack (WHS) | +0.026 ns | | timing met |
+| On-chip power (estimate) | 0.091 W | | 0.022 W dynamic |
 
 - **One multiplier:** the 4 DSP48E1 blocks form the single shared 32×32 multiplier in
   `pid_core`. Vivado folds the product register into the DSPs' internal `PREG`, which
@@ -271,14 +304,19 @@ Results on `xc7a35tcpg236-1`, speed grade -1, after routing:
   models a real global clock buffer (insertion delay and skew). Without it Vivado
   assumes an ideal clock and reports optimistic slack; the first run showed +0.150 ns
   that way, which became -0.812 ns once the clock was modelled.
-- **Critical path:** `pid_core`, from the DSP product register to `dm_r` (the Q16.16
-  round and saturate of the derivative product), 19 logic levels (16 CARRY4). The
-  former worst path, the final output clamp, was split into two pipeline states
+- **Critical path:** `pid_core`, from the DSP product register to `ii_r` (the Q16.16
+  round and saturate of the integral product), 18 logic levels (15 CARRY4), 9.001 ns.
+  The former worst path, the final output clamp, was split into two pipeline states
   (`S_SUM3`, `S_SUM4`), adding one clock to `pid_core`.
 - **Remaining warnings** are expected for an out-of-context build: missing
   `HD.PARTPIN_LOCS` on I/O ports (no pins are placed), DRC 23-814 (connectivity DRCs
   skipped) and Synth 8-3332 on `prod_r` (product bits 0-14 never affect the rounded
   result, and the rest are absorbed into the DSPs' internal registers).
+- **DRC and methodology reports** show warnings only. DRC: 13 DSP pipelining
+  advisories (DPIP-1, DPOP-1, DPOP-2). Timing is met without those extra registers,
+  and each would add a clock to every multiply. Methodology: TIMING-18 (no
+  input/output delays, as the ports are not pins out of context) and SYNTH-10 (the
+  32×32 multiplier needs 4 DSP48E1, by design).
 - The design is also not proven at other clock rates or on other parts; rerun the
   script with `-Part` to check.
 
@@ -291,7 +329,7 @@ Results on `xc7a35tcpg236-1`, speed grade -1, after routing:
 | `tb_motion_estimator` | constant velocity and acceleration, wrap across ±2³¹, reset, tick period; `z_step` (`pos_in` jumps while `pos_raw_in` keeps its slope: vel and acc unchanged, pos follows `pos_in`); `valid_timing` (valid ≤ 4 clocks after tick, outputs change only with valid) |
 | `tb_pid_core` | P, I, D, feed-forward, saturation, anti-windup and unwind, product/derivative overflow, input sampling, busy start, latency ≤ 16; `wrap_e` / `wrap_d` (modular error and derivative with `wrap = '1'`) and `nowrap` |
 | `tb_cascade_controller` | every mode, feed-forward limits, duty clamp, bank clearing on mode changes, derivative seeding, latency ≤ 64; `pos_wrap` (position mode across ±2³¹) and `vel_nowrap` (velocity loop still saturates) |
-| `tb_pwm_gen` | high time = 2·\|duty\|, DIR sign, clamping, duty latched at the period boundary, exact 5000-clock period; `dir_safe` (across a +100 → −100 change, DIR changes only while PWM is low) |
+| `tb_pwm_gen` | high time = 2·\|duty\|, DIR sign, clamping to `PWM_TOP − 2`, duty latched at the period boundary, exact 5000-clock period; `dir_safe` (across +100 → −100, ±2499 and full-scale reversals, DIR changes only while PWM is low) |
 
 ## Closed-loop test (`tb_servo_closed_loop`)
 

@@ -1,0 +1,11 @@
+{
+  "name": "servo-report",
+  "private": true,
+  "description": "Builds the Word reports (Turkish and English) from build_report.js",
+  "scripts": {
+    "build": "node build_report.js"
+  },
+  "dependencies": {
+    "docx": "^9.5.1"
+  }
+}
