@@ -2,6 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
+use std.textio.all;
 
 -- Closed-loop test: servo_top drives motor_model (a real-valued DC motor with
 -- a 4000 counts/rev encoder) and reads its encoder back.
@@ -27,7 +28,25 @@ use ieee.math_real.all;
 --              +-(4 + 1) counts of 4000; edges never closer than FILT+3 clocks.
 --              Once Z resets are enabled dbg_pos is index-referenced, so the
 --              comparison becomes modulo CPR.
+-- LOG_FILE: when not empty, one CSV row per control sample is written there
+-- (time, references, estimator outputs, duty, true shaft angle). The report
+-- figures are plotted from it (docs/report/make_figures.ps1).
+-- *_PCT: motor model parameters in percent of their nominal values (100 =
+-- nominal), for the parameter-sensitivity runs (sim/run_sensitivity.ps1).
+-- KM_PCT scales KT and KE together. KPACC_PCT and KIACC_PCT scale the
+-- acceleration loop's Kp_acc and Ki_acc, to retune a changed motor; the
+-- other gains never change.
 entity tb_servo_closed_loop is
+  generic (
+    LOG_FILE  : string   := "";
+    J_PCT     : positive := 100;   -- rotor + load inertia J
+    B_PCT     : positive := 100;   -- viscous friction B
+    KM_PCT    : positive := 100;   -- motor constant KT = KE
+    R_PCT     : positive := 100;   -- winding resistance R
+    VSUP_PCT  : positive := 100;   -- supply voltage VSUP
+    KPACC_PCT : positive := 100;   -- acceleration-loop Kp_acc
+    KIACC_PCT : positive := 100    -- acceleration-loop Ki_acc
+  );
 end entity;
 
 architecture sim of tb_servo_closed_loop is
@@ -54,6 +73,14 @@ architecture sim of tb_servo_closed_loop is
   function q16(x : real) return signed is
   begin
     return to_signed(integer(round(x * 65536.0)), 32);
+  end function;
+
+  -- A nominal value (a motor_model default or a gain) scaled by one of the
+  -- *_PCT generics. At 100 the result is the nominal value exactly, so the
+  -- default run is unchanged.
+  function pct(nominal : real; p : positive) return real is
+  begin
+    return nominal * real(p) / 100.0;
   end function;
 
   constant POS_TARGET : integer := 4000;
@@ -114,13 +141,16 @@ begin
       mode => mode, pos_ref => pos_ref, vel_ref => vel_ref, acc_ref => acc_ref,
       kp_pos => q16(KP_POS), ki_pos => q16(KI_POS), kd_pos => q16(KD_POS),
       kp_vel => q16(KP_VEL), ki_vel => q16(KI_VEL), kd_vel => q16(KD_VEL),
-      kp_acc => q16(KP_ACC), ki_acc => q16(KI_ACC), kd_acc => q16(KD_ACC),
+      kp_acc => q16(pct(KP_ACC, KPACC_PCT)), ki_acc => q16(pct(KI_ACC, KIACC_PCT)), kd_acc => q16(KD_ACC),
       pwm => pwm, dir => dir, enc_error => enc_error,
       dbg_pos => dbg_pos, dbg_vel => dbg_vel, dbg_acc => dbg_acc,
       dbg_duty => dbg_duty);
 
   motor : entity work.motor_model
-    generic map (CPR => CPR)
+    generic map (CPR  => CPR,
+                 VSUP => pct(12.0, VSUP_PCT), R => pct(2.0, R_PCT),
+                 KT   => pct(0.05, KM_PCT), KE => pct(0.05, KM_PCT),
+                 J    => pct(1.0e-5, J_PCT), B => pct(1.0e-5, B_PCT))
     port map (pwm => pwm, dir => dir, enc_a => enc_a, enc_b => enc_b, enc_z => enc_z,
               true_cnt => true_cnt, theta_cnt => theta_cnt, min_gap => min_gap);
 
@@ -144,6 +174,44 @@ begin
       truth_n <= truth_n + 1;
     end loop;
   end process;
+
+  -- Optional CSV log for the report figures: one row per control sample,
+  -- written 1 us after the sample tick (the cascade finishes well within that).
+  -- theta_cnt is taken 0.5 us before the tick instead: the motor model moves
+  -- in 1 us steps and an edge takes about 13 clocks to reach the count, so that
+  -- is the angle the count latched at the tick describes.
+  logger : if LOG_FILE'length > 0 generate
+    process
+      file f      : text;
+      variable l  : line;
+      variable t0 : time;
+      variable th : real;
+    begin
+      file_open(f, LOG_FILE, write_mode);
+      write(l, string'("t_us,mode,z_reset_en,pos_ref,vel_ref,acc_ref,pos,vel,acc,duty,theta_cnt"));
+      writeline(f, l);
+      wait until rst = '0';
+      t0 := now;
+      th := theta_cnt;
+      wait for 1 us;
+      loop
+        write(l, (now - t0) / 1 us);
+        write(l, ',' & integer'image(to_integer(unsigned(mode))));
+        write(l, ',' & std_logic'image(z_reset_en)(2));
+        write(l, ',' & integer'image(to_integer(pos_ref)) & ',' &
+                 integer'image(to_integer(vel_ref)) & ',' & integer'image(to_integer(acc_ref)));
+        write(l, ',' & integer'image(to_integer(dbg_pos)) & ',' &
+                 integer'image(to_integer(dbg_vel)) & ',' & integer'image(to_integer(dbg_acc)) &
+                 ',' & integer'image(to_integer(dbg_duty)) & ',');
+        write(l, th, right, 0, 3);
+        writeline(f, l);
+        flush(f);   -- the file is never closed: std.env.finish ends the run
+        wait for SAMPLE_T - 1500 ns;
+        th := theta_cnt;
+        wait for 1500 ns;
+      end loop;
+    end process;
+  end generate;
 
   stim : process
     variable fails : natural := 0;
