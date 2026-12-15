@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wave_config>
+   <wave_state>
+   </wave_state>
+   <db_ref_list>
+      <db_ref path="demo_encoder_behav.wdb" id="1">
+         <top_modules>
+            <top_module name="demo_encoder" />
+         </top_modules>
+      </db_ref>
+   </db_ref_list>
+   <zoom_setting>
+   </zoom_setting>
+   <column_width_setting>
+   </column_width_setting>
+   <WVObjectSize size="19" />
+   <wvobject type="divider" fp_name="divider1">
+      <obj_property name="label">Demo phase</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/phase" type="other">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">phase</obj_property>
+      <obj_property name="ObjectShortName">phase</obj_property>
+      <obj_property name="label">phase</obj_property>
+      <obj_property name="CustomSignalColor">#8E44AD</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider3">
+      <obj_property name="label">Raw encoder inputs (asynchronous)</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/enc_a" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_a</obj_property>
+      <obj_property name="ObjectShortName">enc_a</obj_property>
+      <obj_property name="label">enc_a</obj_property>
+      <obj_property name="CustomSignalColor">#18A018</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/enc_b" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_b</obj_property>
+      <obj_property name="ObjectShortName">enc_b</obj_property>
+      <obj_property name="label">enc_b</obj_property>
+      <obj_property name="CustomSignalColor">#18A018</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/enc_z" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_z</obj_property>
+      <obj_property name="ObjectShortName">enc_z</obj_property>
+      <obj_property name="label">enc_z (index)</obj_property>
+      <obj_property name="CustomSignalColor">#18A018</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider7">
+      <obj_property name="label">After the 2-FF synchronizer and 8-clock glitch filter</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/a_f" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">a_f</obj_property>
+      <obj_property name="ObjectShortName">a_f</obj_property>
+      <obj_property name="label">a_f</obj_property>
+      <obj_property name="CustomSignalColor">#3A86D0</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/b_f" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">b_f</obj_property>
+      <obj_property name="ObjectShortName">b_f</obj_property>
+      <obj_property name="label">b_f</obj_property>
+      <obj_property name="CustomSignalColor">#3A86D0</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/z_f" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">z_f</obj_property>
+      <obj_property name="ObjectShortName">z_f</obj_property>
+      <obj_property name="label">z_f</obj_property>
+      <obj_property name="CustomSignalColor">#3A86D0</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider11">
+      <obj_property name="label">x4 quadrature decoder outputs</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/pos" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">pos[31:0]</obj_property>
+      <obj_property name="ObjectShortName">pos[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">pos (Z-referenced)</obj_property>
+      <obj_property name="CustomSignalColor">#0090C8</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/pos_raw" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">pos_raw[31:0]</obj_property>
+      <obj_property name="ObjectShortName">pos_raw[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">pos_raw (free-running)</obj_property>
+      <obj_property name="CustomSignalColor">#0090C8</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/err_pulse" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">err_pulse</obj_property>
+      <obj_property name="ObjectShortName">err_pulse</obj_property>
+      <obj_property name="label">err_pulse</obj_property>
+      <obj_property name="CustomSignalColor">#DD2222</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/err_sticky" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">err_sticky</obj_property>
+      <obj_property name="ObjectShortName">err_sticky</obj_property>
+      <obj_property name="label">err_sticky</obj_property>
+      <obj_property name="CustomSignalColor">#DD2222</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider16">
+      <obj_property name="label">Control inputs</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/z_reset_en" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">z_reset_en</obj_property>
+      <obj_property name="ObjectShortName">z_reset_en</obj_property>
+      <obj_property name="label">z_reset_en</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/err_clr" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">err_clr</obj_property>
+      <obj_property name="ObjectShortName">err_clr</obj_property>
+      <obj_property name="label">err_clr</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/demo_encoder/rst" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">rst</obj_property>
+      <obj_property name="ObjectShortName">rst</obj_property>
+      <obj_property name="label">rst</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+</wave_config>

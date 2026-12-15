@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wave_config>
+   <wave_state>
+   </wave_state>
+   <db_ref_list>
+      <db_ref path="tb_servo_closed_loop_behav.wdb" id="1">
+         <top_modules>
+            <top_module name="servo_pkg" />
+            <top_module name="tb_servo_closed_loop" />
+         </top_modules>
+      </db_ref>
+   </db_ref_list>
+   <zoom_setting>
+   </zoom_setting>
+   <column_width_setting>
+   </column_width_setting>
+   <WVObjectSize size="21" />
+   <wvobject type="divider" fp_name="divider1">
+      <obj_property name="label">Commands</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/mode" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">mode[1:0]</obj_property>
+      <obj_property name="ObjectShortName">mode[1:0]</obj_property>
+      <obj_property name="Radix">BINARYRADIX</obj_property>
+      <obj_property name="label">mode (11 pos, 10 vel, 00 off)</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/pos_ref" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">pos_ref[31:0]</obj_property>
+      <obj_property name="ObjectShortName">pos_ref[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">pos_ref [counts]</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/vel_ref" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">vel_ref[31:0]</obj_property>
+      <obj_property name="ObjectShortName">vel_ref[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">vel_ref [Q24.8 counts/sample]</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/acc_ref" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">acc_ref[31:0]</obj_property>
+      <obj_property name="ObjectShortName">acc_ref[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">acc_ref [Q16.16 counts/sample^2]</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/z_reset_en" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">z_reset_en</obj_property>
+      <obj_property name="ObjectShortName">z_reset_en</obj_property>
+      <obj_property name="label">z_reset_en</obj_property>
+      <obj_property name="CustomSignalColor">#C77700</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider7">
+      <obj_property name="label">Measured in the FPGA (motion_estimator, 10 kHz)</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/dbg_pos" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">dbg_pos[31:0]</obj_property>
+      <obj_property name="ObjectShortName">dbg_pos[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">position [counts]</obj_property>
+      <obj_property name="CustomSignalColor">#0090C8</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+      <obj_property name="WaveformStyle">STYLE_ANALOG</obj_property>
+      <obj_property name="AnalogYRangeType">ANALOG_YRANGETYPE_AUTO</obj_property>
+      <obj_property name="AnalogInterpolation">ANALOG_INTERPOLATION_HOLD</obj_property>
+      <obj_property name="CellHeight">130</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/dbg_vel" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">dbg_vel[31:0]</obj_property>
+      <obj_property name="ObjectShortName">dbg_vel[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">velocity [Q24.8 counts/sample]</obj_property>
+      <obj_property name="CustomSignalColor">#2E9A00</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+      <obj_property name="WaveformStyle">STYLE_ANALOG</obj_property>
+      <obj_property name="AnalogYRangeType">ANALOG_YRANGETYPE_AUTO</obj_property>
+      <obj_property name="AnalogInterpolation">ANALOG_INTERPOLATION_HOLD</obj_property>
+      <obj_property name="CellHeight">110</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/dbg_acc" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">dbg_acc[31:0]</obj_property>
+      <obj_property name="ObjectShortName">dbg_acc[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">acceleration [Q16.16]</obj_property>
+      <obj_property name="CustomSignalColor">#D0307F</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+      <obj_property name="WaveformStyle">STYLE_ANALOG</obj_property>
+      <obj_property name="AnalogYRangeType">ANALOG_YRANGETYPE_AUTO</obj_property>
+      <obj_property name="AnalogInterpolation">ANALOG_INTERPOLATION_HOLD</obj_property>
+      <obj_property name="CellHeight">110</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider11">
+      <obj_property name="label">Controller output</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/dbg_duty" type="array">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">dbg_duty[31:0]</obj_property>
+      <obj_property name="ObjectShortName">dbg_duty[31:0]</obj_property>
+      <obj_property name="Radix">SIGNEDDECRADIX</obj_property>
+      <obj_property name="label">duty [PWM counts]</obj_property>
+      <obj_property name="CustomSignalColor">#E06000</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+      <obj_property name="WaveformStyle">STYLE_ANALOG</obj_property>
+      <obj_property name="AnalogYRangeType">ANALOG_YRANGETYPE_AUTO</obj_property>
+      <obj_property name="AnalogInterpolation">ANALOG_INTERPOLATION_HOLD</obj_property>
+      <obj_property name="CellHeight">110</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/pwm" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">pwm</obj_property>
+      <obj_property name="ObjectShortName">pwm</obj_property>
+      <obj_property name="label">pwm</obj_property>
+      <obj_property name="CustomSignalColor">#B08800</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/dir" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">dir</obj_property>
+      <obj_property name="ObjectShortName">dir</obj_property>
+      <obj_property name="label">dir</obj_property>
+      <obj_property name="CustomSignalColor">#B08800</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider15">
+      <obj_property name="label">Encoder signals from the motor model</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/enc_a" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_a</obj_property>
+      <obj_property name="ObjectShortName">enc_a</obj_property>
+      <obj_property name="label">enc_a</obj_property>
+      <obj_property name="CustomSignalColor">#18A018</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/enc_b" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_b</obj_property>
+      <obj_property name="ObjectShortName">enc_b</obj_property>
+      <obj_property name="label">enc_b</obj_property>
+      <obj_property name="CustomSignalColor">#18A018</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/enc_z" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_z</obj_property>
+      <obj_property name="ObjectShortName">enc_z</obj_property>
+      <obj_property name="label">enc_z</obj_property>
+      <obj_property name="CustomSignalColor">#18A018</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/enc_error" type="logic">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">enc_error</obj_property>
+      <obj_property name="ObjectShortName">enc_error</obj_property>
+      <obj_property name="label">enc_error</obj_property>
+      <obj_property name="CustomSignalColor">#DD2222</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+   </wvobject>
+   <wvobject type="divider" fp_name="divider20">
+      <obj_property name="label">Motor model ground truth</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+   </wvobject>
+   <wvobject fp_name="/tb_servo_closed_loop/theta_cnt" type="other">
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="ElementShortName">theta_cnt</obj_property>
+      <obj_property name="ObjectShortName">theta_cnt</obj_property>
+      <obj_property name="label">true shaft angle [counts]</obj_property>
+      <obj_property name="CustomSignalColor">#808080</obj_property>
+      <obj_property name="UseCustomSignalColor">true</obj_property>
+      <obj_property name="WaveformStyle">STYLE_ANALOG</obj_property>
+      <obj_property name="AnalogYRangeType">ANALOG_YRANGETYPE_AUTO</obj_property>
+      <obj_property name="AnalogInterpolation">ANALOG_INTERPOLATION_LINEAR</obj_property>
+      <obj_property name="CellHeight">110</obj_property>
+   </wvobject>
+</wave_config>
