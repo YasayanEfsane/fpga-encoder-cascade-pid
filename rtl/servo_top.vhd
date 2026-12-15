@@ -11,8 +11,9 @@ use ieee.numeric_std.all;
 -- dbg_pos (and the position loop) use the Z-referenced count; velocity and
 -- acceleration are estimated from the decoder's free-running count, so Z
 -- resets (z_reset_en = '1') never disturb them.
--- DUTY_MAX must not exceed PWM_TOP = CLK_HZ/(2*PWM_HZ) (checked at
--- elaboration); set it to about 95 % of PWM_TOP whenever the clocks change.
+-- DUTY_MAX must not exceed PWM_TOP - 2, the largest pulse pwm_gen makes
+-- (PWM_TOP = CLK_HZ/(2*PWM_HZ); checked at elaboration); set it to about 95 %
+-- of PWM_TOP whenever the clocks change.
 entity servo_top is
   generic (
     CLK_HZ        : positive := 100_000_000;
@@ -46,10 +47,10 @@ architecture rtl of servo_top is
   signal pos, vel, acc      : signed(31 downto 0);
   signal duty               : signed(31 downto 0);
 begin
-  assert DUTY_MAX <= CLK_HZ / (2 * PWM_HZ)
+  assert DUTY_MAX <= CLK_HZ / (2 * PWM_HZ) - 2
     report "servo_top: DUTY_MAX = " & integer'image(DUTY_MAX) &
-           " exceeds PWM_TOP = CLK_HZ/(2*PWM_HZ) = " & integer'image(CLK_HZ / (2 * PWM_HZ)) &
-           "; set DUTY_MAX to about 95 % of PWM_TOP"
+           " exceeds PWM_TOP - 2 = " & integer'image(CLK_HZ / (2 * PWM_HZ) - 2) &
+           " (the largest pwm_gen pulse); set DUTY_MAX to about 95 % of PWM_TOP"
     severity failure;
 
   filt : entity work.enc_input_filter

@@ -5,14 +5,15 @@ use work.servo_pkg.all;
 
 -- Center-aligned PWM + DIR from a signed duty (counts, +-PWM_TOP full scale).
 -- The counter visits 0..TOP-1 up, then TOP-1..0 down (each value twice), so
--- the period is exactly 2*TOP clocks. pwm is high while cnt >= TOP - |duty|,
--- giving 2*|duty| high clocks per period, centred on the top of the count.
--- |duty| (clamped to TOP) and the sign are latched on the last clock of a
--- period (cnt = 0, counting down), so a new duty takes effect at the next
--- period boundary; the first period after reset runs at duty 0. Because the
--- pulse is centred on TOP, pwm is low at the latch for every |duty| < TOP, so
--- DIR never changes while the bridge is driven. (|duty| = TOP keeps pwm high
--- for the whole period; servo_top limits duty to DUTY_MAX < TOP.)
+-- the period is exactly 2*TOP clocks. pwm is high while cnt >= TOP - mag,
+-- giving 2*mag high clocks per period, centred on the top of the count.
+-- mag = |duty| limited to MAG_MAX = TOP - 2, and the sign, are latched on the
+-- last clock of a period (cnt = 0, counting down), so a new duty takes effect
+-- at the next period boundary; the first period after reset runs at duty 0.
+-- Because the pulse is centred on TOP and mag <= TOP - 2, pwm is already low
+-- for a clock when DIR changes and stays low for at least two more, so DIR
+-- never changes while the bridge is driven. The largest pulse is therefore
+-- 2*(TOP-2) clocks (99.92 % at TOP = 2500); servo_top limits duty to DUTY_MAX.
 entity pwm_gen is
   generic (
     CLK_HZ : positive := 100_000_000;
@@ -29,6 +30,17 @@ end entity;
 architecture rtl of pwm_gen is
   constant PWM_TOP : positive := CLK_HZ / (2 * PWM_HZ);
 
+  -- Largest |duty|: TOP - 2 keeps pwm low around the latch. Checked here, while
+  -- the constant is elaborated, so a too-small PWM_TOP gets this message rather
+  -- than a range error.
+  function mag_limit(top : positive) return natural is
+  begin
+    assert top > 2
+      report "pwm_gen: CLK_HZ/(2*PWM_HZ) must be greater than 2" severity failure;
+    if top > 2 then return top - 2; else return 0; end if;
+  end function;
+  constant MAG_MAX : natural := mag_limit(PWM_TOP);
+
   -- Bits needed to hold 0..n as a signed value (n plus a sign bit).
   function signed_bits(n : natural) return positive is
     variable b : positive := 1;
@@ -42,7 +54,7 @@ architecture rtl of pwm_gen is
 
   signal cnt  : natural range 0 to PWM_TOP - 1 := 0;
   signal down : std_logic := '0';
-  signal mag  : natural range 0 to PWM_TOP := 0;
+  signal mag  : natural range 0 to MAG_MAX := 0;
 begin
   process (clk)
     variable d : word_t;
@@ -69,8 +81,8 @@ begin
           end if;
         elsif cnt = 0 then
           down <= '0';
-          d := clamp(duty, PWM_TOP);  -- |d| <= PWM_TOP, even for WORD_MIN
-          mag  <= to_integer(resize(abs d, MAG_W));  -- |d| <= PWM_TOP fits in MAG_W
+          d := clamp(duty, MAG_MAX);  -- |d| <= MAG_MAX, even for WORD_MIN
+          mag  <= to_integer(resize(abs d, MAG_W));  -- |d| <= MAG_MAX fits in MAG_W
           if d >= 0 then dir <= '1'; else dir <= '0'; end if;
         else
           cnt <= cnt - 1;
