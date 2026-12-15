@@ -13,8 +13,9 @@ use work.servo_pkg.all;
 -- The position loop runs pid_core with wrap = '1' (modular error and
 -- derivative, so a reference/position pair straddling +-2^31 still gives the
 -- short-way error); the velocity and acceleration loops saturate.
--- Latency: ctrl_valid follows start by at most 3 * (pid_core 8 + 3) clocks
--- (33 for mode 11), well inside the 10 000-clock sample period.
+-- Latency: each loop takes 11 clocks (S_GO, pid_core's 9, S_WAIT seeing done),
+-- so ctrl_valid rises 33 clocks after the start clock in mode 11 (22 in
+-- mode 10, 11 in mode 01), well inside the 10 000-clock sample period.
 entity cascade_controller is
   generic (
     VEL_MAX  : natural := 40 * 256;

@@ -64,8 +64,9 @@ architecture rtl of pid_core is
   signal uc_try_r, uc_hold_r : word_t := (others => '0');
   signal windup_r        : boolean := false;
 
-  -- shared multiplier operands
+  -- the shared multiplier: operands (selected by state) and product
   signal mul_a, mul_b : word_t;
+  signal mul_p        : signed(63 downto 0);
 
   -- Q16.16 round half up + saturate of a raw 64-bit product (as mul_q16)
   function rnd(p : signed(63 downto 0)) return word_t is
@@ -86,6 +87,9 @@ begin
            ki_r when state = S_MUL_I else
            kd_r;
   mul_b <= dy_r when state = S_MUL_D else e_r;
+  -- The one shared 32x32 multiplier. As a concurrent assignment it is only
+  -- re-evaluated when an operand changes, which keeps simulation fast.
+  mul_p <= mul_a * mul_b;
 
   process (clk)
   begin
@@ -107,6 +111,10 @@ begin
         windup_r <= false;
         u <= (others => '0'); i_out <= (others => '0'); yprev_out <= (others => '0');
       else
+        -- Every product is read exactly one clock after it is registered, so
+        -- prod_r can load on every clock (no enable; it maps onto the DSP PREG).
+        prod_r <= mul_p;
+
         case state is
           when S_IDLE =>
             if start = '1' then
@@ -130,17 +138,14 @@ begin
             lo_r <= -to_signed(umax_r, 32);
             state <= S_MUL_P;
 
-          when S_MUL_P =>
-            prod_r <= mul_a * mul_b;
+          when S_MUL_P =>                     -- prod <= kp * e
             state <= S_MUL_I;
 
-          when S_MUL_I =>
-            prod_r <= mul_a * mul_b;
+          when S_MUL_I =>                     -- prod <= ki * e
             p_r <= rnd(prod_r);
             state <= S_MUL_D;
 
-          when S_MUL_D =>
-            prod_r <= mul_a * mul_b;
+          when S_MUL_D =>                     -- prod <= kd * dy
             ii_r <= rnd(prod_r);
             pf_r <= sat_add(p_r, ff_r);
             state <= S_RND_D;
